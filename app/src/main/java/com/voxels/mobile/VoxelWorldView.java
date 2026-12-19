@@ -101,7 +101,11 @@ public final class VoxelWorldView extends GLSurfaceView {
         private final float[] model = new float[16];
         private final float[] mvp = new float[16];
         private int program, positionHandle, shadeHandle, matrixHandle, colorHandle;
-        private FloatBuffer cubePositions, cubeShades, gridBuffer;
+        private FloatBuffer gridBuffer;
+        private final FloatBuffer[] meshPositions = new FloatBuffer[PALETTE.length];
+        private final FloatBuffer[] meshShades = new FloatBuffer[PALETTE.length];
+        private final int[] meshCounts = new int[PALETTE.length];
+        private boolean meshDirty = true;
         private int gridVertexCount;
         private volatile float yaw = 42f, pitch = 31f;
         private volatile int selected = 0;
@@ -175,14 +179,8 @@ public final class VoxelWorldView extends GLSurfaceView {
             shadeHandle = GLES20.glGetAttribLocation(program, "aShade");
             matrixHandle = GLES20.glGetUniformLocation(program, "uMVP");
             colorHandle = GLES20.glGetUniformLocation(program, "uColor");
-            cubePositions = buffer(CUBE);
-            float[] shades = new float[36];
-            for (int face=0;face<6;face++) {
-                float shade = face==4 ? 1f : face==5 ? 0.43f : face==0 ? 0.82f : 0.66f;
-                Arrays.fill(shades, face*6, face*6+6, shade);
-            }
-            cubeShades = buffer(shades);
             gridBuffer = buildGrid();
+            meshDirty = true;
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glDisable(GLES20.GL_CULL_FACE);
             GLES20.glClearColor(0.035f,0.043f,0.075f,1f);
@@ -221,40 +219,70 @@ public final class VoxelWorldView extends GLSurfaceView {
             Matrix.invertM(inverseVp,0,vp,0);
         }
 
-        private void draw(float x,float y,float z,float r,float g,float b) {
-            Matrix.setIdentityM(model,0);
-            Matrix.translateM(model,0,x,y,z);
-            Matrix.multiplyMM(mvp,0,vp,0,model,0);
-            GLES20.glUniformMatrix4fv(matrixHandle,1,false,mvp,0);
-            GLES20.glUniform4f(colorHandle,r,g,b,1f);
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,36);
+        private static final float[] FACE_SHADE = {0.82f,0.66f,0.66f,0.66f,1f,0.43f};
+
+        private static final class FloatBuilder {
+            float[] values = new float[1024];
+            int size = 0;
+            void add(float value) {
+                if (size == values.length) values = Arrays.copyOf(values, values.length*2);
+                values[size++] = value;
+            }
+            FloatBuffer toBuffer() { return buffer(Arrays.copyOf(values,size)); }
+        }
+
+        private void rebuildMeshes() {
+            FloatBuilder[] positions = new FloatBuilder[PALETTE.length];
+            FloatBuilder[] shades = new FloatBuilder[PALETTE.length];
+            for (int i=0;i<PALETTE.length;i++) {
+                positions[i]=new FloatBuilder();
+                shades[i]=new FloatBuilder();
+            }
+            Arrays.fill(meshCounts,0);
+            for (int y=0;y<SIZE;y++) for (int z=0;z<SIZE;z++) for (int x=0;x<SIZE;x++) {
+                int type=blocks[x][y][z];
+                if (type==0) continue;
+                int index=type-1;
+                float ox=x-(SIZE-1)/2f, oy=y, oz=z-(SIZE-1)/2f;
+                for (int vertex=0;vertex<36;vertex++) {
+                    int p=vertex*3;
+                    positions[index].add(CUBE[p]+ox);
+                    positions[index].add(CUBE[p+1]+oy);
+                    positions[index].add(CUBE[p+2]+oz);
+                    shades[index].add(FACE_SHADE[vertex/6]);
+                }
+                meshCounts[index]+=36;
+            }
+            for (int i=0;i<PALETTE.length;i++) {
+                meshPositions[i]=meshCounts[i]==0?null:positions[i].toBuffer();
+                meshShades[i]=meshCounts[i]==0?null:shades[i].toBuffer();
+            }
+            meshDirty=false;
         }
 
         @Override public void onDrawFrame(GL10 gl) {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);
             GLES20.glUseProgram(program);
             camera();
+            if (meshDirty) rebuildMeshes();
             GLES20.glEnableVertexAttribArray(positionHandle);
             GLES20.glEnableVertexAttribArray(shadeHandle);
-            GLES20.glVertexAttribPointer(positionHandle,3,GLES20.GL_FLOAT,false,0,cubePositions);
-            GLES20.glVertexAttribPointer(shadeHandle,1,GLES20.GL_FLOAT,false,0,cubeShades);
             Matrix.setIdentityM(model,0);
             Matrix.multiplyMM(mvp,0,vp,0,model,0);
             GLES20.glUniformMatrix4fv(matrixHandle,1,false,mvp,0);
             GLES20.glUniform4f(colorHandle,0.22f,0.27f,0.39f,1f);
             GLES20.glVertexAttribPointer(positionHandle,3,GLES20.GL_FLOAT,false,0,gridBuffer);
-            GLES20.glVertexAttribPointer(shadeHandle,1,GLES20.GL_FLOAT,false,0,cubeShades);
-            // Grid uses a dedicated constant shade attribute through the generic attribute value.
             GLES20.glDisableVertexAttribArray(shadeHandle);
             GLES20.glVertexAttrib1f(shadeHandle,0.42f);
             GLES20.glDrawArrays(GLES20.GL_LINES,0,gridVertexCount);
             GLES20.glEnableVertexAttribArray(shadeHandle);
-            GLES20.glVertexAttribPointer(positionHandle,3,GLES20.GL_FLOAT,false,0,cubePositions);
-            for (int y=0;y<SIZE;y++) for (int z=0;z<SIZE;z++) for (int x=0;x<SIZE;x++) {
-                int type=blocks[x][y][z];
-                if (type==0) continue;
-                float[] c=PALETTE[type-1];
-                draw(x-(SIZE-1)/2f,y,z-(SIZE-1)/2f,c[0],c[1],c[2]);
+            for (int type=0;type<PALETTE.length;type++) {
+                if (meshCounts[type]==0) continue;
+                float[] color=PALETTE[type];
+                GLES20.glVertexAttribPointer(positionHandle,3,GLES20.GL_FLOAT,false,0,meshPositions[type]);
+                GLES20.glVertexAttribPointer(shadeHandle,1,GLES20.GL_FLOAT,false,0,meshShades[type]);
+                GLES20.glUniform4f(colorHandle,color[0],color[1],color[2],1f);
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,meshCounts[type]);
             }
             GLES20.glDisableVertexAttribArray(positionHandle);
             GLES20.glDisableVertexAttribArray(shadeHandle);
@@ -351,11 +379,11 @@ public final class VoxelWorldView extends GLSurfaceView {
             }
             if (bx>=0) {
                 if (erase) {
-                    remember(); blocks[bx][by][bz]=0; persist(); return;
+                    remember(); blocks[bx][by][bz]=0; meshDirty=true; persist(); return;
                 }
                 int tx=bx+(int)hitNormal[0], ty=by+(int)hitNormal[1], tz=bz+(int)hitNormal[2];
                 if (inside(tx,ty,tz)&&blocks[tx][ty][tz]==0) {
-                    remember(); blocks[tx][ty][tz]=selected+1; persist();
+                    remember(); blocks[tx][ty][tz]=selected+1; meshDirty=true; persist();
                 }
                 return;
             }
@@ -365,7 +393,7 @@ public final class VoxelWorldView extends GLSurfaceView {
             int x=Math.round(near[0]+dir[0]*t+(SIZE-1)/2f);
             int z=Math.round(near[2]+dir[2]*t+(SIZE-1)/2f);
             if (inside(x,0,z)&&blocks[x][0][z]==0) {
-                remember(); blocks[x][0][z]=selected+1; persist();
+                remember(); blocks[x][0][z]=selected+1; meshDirty=true; persist();
             }
         }
     }
