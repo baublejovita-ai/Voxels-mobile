@@ -13,6 +13,8 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.*;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.graphics.drawable.GradientDrawable;
 
 import java.nio.ByteBuffer;
@@ -38,6 +40,7 @@ public class MainActivity extends Activity {
     private VoxelWorldView activeWorld;
     private SharedPreferences prefs;
     private String currentPage = "Home";
+    private String selectedCategory = "All";
     private int avatarColor;
     private final int[] avatarColors = {
         0xff8b70ff, 0xff38c6d9, 0xffffa45b, 0xff65c98a, 0xffff719d
@@ -256,42 +259,107 @@ public class MainActivity extends Activity {
     }
 
     private void buildDiscover() {
-        pageTitle("Discover", "Find your next favourite experience.");
+        pageTitle("Discover", "Find a world that matches your mood.");
         EditText search = new EditText(this);
         search.setSingleLine(true);
-        search.setHint("Search experiences");
-        search.setHintTextColor(MUTED);
+        search.setTextSize(14);
         search.setTextColor(WHITE);
-        search.setPadding(14, 8, 14, 8);
-        search.setBackground(rounded(PANEL, 14));
+        search.setHintTextColor(MUTED);
+        search.setHint("⌕   Search experiences");
+        search.setPadding(16, 11, 16, 11);
+        search.setBackground(rounded(PANEL, 15));
         body.addView(search);
-        space(body, 14);
-        experienceCard("Voxel Run", "Obstacle course · Adventure", "▶", 0xff263e61);
-        experienceCard("Blockside", "Exploration · Casual", "✦", 0xff3d315e);
-        experienceCard("Sky Blocks", "Build · Creative", "▧", 0xff28534f);
-        body.addView(label("Community publishing is coming later.", 12, MUTED, false));
+        space(body, 13);
+
+        LinearLayout filters = horizontal();
+        String[] categories = {"All", "Adventure", "Explore", "Build"};
+        for (String category : categories) {
+            TextView chip = label(category, 11, selectedCategory.equals(category) ? WHITE : MUTED, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(14, 9, 14, 9);
+            chip.setBackground(rounded(selectedCategory.equals(category) ? 0xff51418d : PANEL, 18));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = 7;
+            filters.addView(chip, cp);
+            chip.setOnClickListener(v -> { selectedCategory = category; showPage("Discover"); });
+        }
+        body.addView(filters);
+        space(body, 17);
+        body.addView(label("EXPERIENCES", 12, MUTED, true));
+        space(body, 9);
+        LinearLayout results = vertical();
+        body.addView(results);
+
+        Runnable refresh = () -> {
+            results.removeAllViews();
+            String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+            String[][] games = {
+                {"Voxel Run","Adventure","Obstacle course · Collect crystals","▶"},
+                {"Blockside","Explore","A calm block-built world","✦"},
+                {"Sky Blocks","Build","Create your sky island","▧"}
+            };
+            int[] colors = {0xff263e61,0xff3d315e,0xff28534f};
+            for (int i=0;i<games.length;i++) {
+                String[] g=games[i];
+                if (!selectedCategory.equals("All") && !selectedCategory.equals(g[1])) continue;
+                if (!g[0].toLowerCase(Locale.ROOT).contains(query) && !g[2].toLowerCase(Locale.ROOT).contains(query)) continue;
+                LinearLayout item=card();
+                LinearLayout line=horizontal();
+                TextView cover=label(g[3],25,WHITE,true);
+                cover.setGravity(Gravity.CENTER);
+                cover.setBackground(gradient(colors[i],0xff20263c,15));
+                line.addView(cover,new LinearLayout.LayoutParams(58,58));
+                LinearLayout info=vertical();info.setPadding(12,0,0,0);
+                info.addView(label(g[0],16,WHITE,true));
+                info.addView(label(g[1]+"  ·  Experience",10,CYAN,true));
+                line.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+                item.addView(line);space(item,10);
+                item.addView(label(g[2],12,MUTED,false));space(item,11);
+                item.addView(actionButton("PLAY  →",()->{
+                    completeTask("played");completeTask("discovered");showGamePreview();
+                },true));
+                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+                p.bottomMargin=10;results.addView(item,p);
+            }
+            if(results.getChildCount()==0) results.addView(label("No experiences found. Try another search.",13,MUTED,false));
+        };
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) { refresh.run(); }
+            @Override public void afterTextChanged(Editable e) {}
+        });
+        refresh.run();
     }
 
     private void buildStudio() {
-        pageTitle("VOXELS Studio", "Create in 2D or build real 3D worlds.");
-        studioCard("New Experience", "Start a new 2D or 3D project.", "＋", () ->
-            new AlertDialog.Builder(this).setTitle("New Experience")
-                .setItems(new String[]{"2D experience", "3D voxel experience"},
-                    (dialog, which) -> {
-                        if (which == 0) open2DEditor();
-                        else open3DEditor();
-                    }).show());
-        studioCard("2D Studio", "Make platformers and pixel-art worlds.", "▦", this::open2DEditor);
-        studioCard("3D Studio", "Build and rotate a real 3D voxel world.", "◇", this::open3DEditor);
-        studioCard("Avatar Maker", "Customize your blocky character.", "●", () -> showPage("Avatar"));
-        studioCard("Animation Maker", "Character animation tools are planned next.", "〰", () ->
-            new AlertDialog.Builder(this).setTitle("Animation Maker")
-                .setMessage("The animation editor is not implemented yet.")
-                .setPositiveButton("OK", null).show());
-        studioCard("Publish to VOXELS", "Publishing needs creator accounts and cloud services.", "↑", () ->
-            new AlertDialog.Builder(this).setTitle("Publish")
-                .setMessage("Online publishing is not connected yet. Your local project can still be tested.")
-                .setPositiveButton("OK", null).show());
+        pageTitle("VOXELS Studio", "Everything starts with an idea.");
+        LinearLayout hero=card();
+        hero.setPadding(18,19,18,18);
+        hero.setBackground(gradient(0xff463878,0xff1a2945,20));
+        hero.addView(label("CREATOR SPACE",11,0xffd9d2ff,true));
+        space(hero,9);
+        hero.addView(label("Build your\nown universe.",25,WHITE,true));
+        space(hero,7);
+        hero.addView(label("Create in 2D or 3D, then bring your world to life.",12,0xffdeddf2,false));
+        space(hero,14);
+        hero.addView(actionButton("＋  New experience",()->new AlertDialog.Builder(this)
+            .setTitle("New Experience")
+            .setItems(new String[]{"2D experience","3D voxel experience"},(d,w)->{
+                if(w==0)open2DEditor();else open3DEditor();
+            }).show(),true));
+        body.addView(hero);
+        space(body,19);
+        body.addView(label("CREATE TOOLS",12,MUTED,true));
+        space(body,9);
+        studioCard("2D Studio","Build platformers, pixel art and top-down games.","▦",this::open2DEditor);
+        studioCard("3D Studio","Shape voxel worlds with a real 3D camera.","◇",this::open3DEditor);
+        studioCard("Avatar Maker","Make a character that represents you.","●",()->showPage("Avatar"));
+        studioCard("Animation Maker","Character animation tools are coming next.","〰",()->new AlertDialog.Builder(this)
+            .setTitle("Animation Maker").setMessage("This tool is planned for a future update.")
+            .setPositiveButton("OK",null).show());
+        studioCard("Publish to VOXELS","Get your creation ready for the community.","↑",()->new AlertDialog.Builder(this)
+            .setTitle("Publishing").setMessage("Online publishing is not connected yet. Your projects are saved locally on this device.")
+            .setPositiveButton("OK",null).show());
     }
 
     private void studioCard(String title, String description, String icon, Runnable open) {
