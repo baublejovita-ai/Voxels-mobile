@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         gap(body,20); body.addView(text("FEATURED EXPERIENCES",12,MUTED,true)); gap(body,9);
         gameCard("Voxel Run","Jump, dodge and collect crystals.","▶",0xff263e61,()->{mark("played");show("Game");});
         gameCard("Blockside","Explore a tiny block-built world.","✦",0xff3d315e,()->{mark("discovered");show("Game");});
-        gap(body,10); LinearLayout quick=card(); quick.addView(text("CREATOR CORNER",12,CYAN,true)); gap(6); quick.addView(text("Have an idea? Build it in VOXELS Studio.",16,WHITE,true)); gap(10);quick.addView(button("Open Studio",()->show("Studio"),false));body.addView(quick);
+        gap(body,10); LinearLayout quick=card(); quick.addView(text("CREATOR CORNER",12,CYAN,true)); gap(quick,6); quick.addView(text("Have an idea? Build it in VOXELS Studio.",16,WHITE,true)); gap(quick,10);quick.addView(button("Open Studio",()->show("Studio"),false));body.addView(quick);
     }
     private void gameCard(String name,String desc,String icon,int color,Runnable click){
         LinearLayout c=card(); LinearLayout r=row(); TextView tile=text(icon,28,WHITE,true); tile.setGravity(Gravity.CENTER); tile.setBackground(shape(color,16)); r.addView(tile,new LinearLayout.LayoutParams(62,62)); LinearLayout info=column(); info.setPadding(12,0,0,0);info.addView(text(name,17,WHITE,true));info.addView(text(desc,12,MUTED,false));r.addView(info,new LinearLayout.LayoutParams(0,-2,1));r.addView(button("PLAY",click,true));c.addView(r); LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=10;body.addView(c,p);
