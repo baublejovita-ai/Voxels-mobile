@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
     private static final int MUTED = 0xffa9aec5;
 
     private LinearLayout root, body;
+    private VoxelWorldView activeWorld;
     private SharedPreferences prefs;
     private String currentPage = "Home";
     private int avatarColor;
@@ -47,6 +48,16 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("voxels_clean", MODE_PRIVATE);
         avatarColor = prefs.getInt("avatar_color", 0);
         showPage("Home");
+    }
+
+    @Override protected void onPause() {
+        if (activeWorld != null) activeWorld.onPause();
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (activeWorld != null) activeWorld.onResume();
     }
 
     private GradientDrawable rounded(int color, int radius) {
@@ -120,6 +131,10 @@ public class MainActivity extends Activity {
     }
 
     private void showPage(String page) {
+        if (activeWorld != null) {
+            activeWorld.onPause();
+            activeWorld = null;
+        }
         currentPage = page;
         root = vertical();
         root.setBackgroundColor(BG);
@@ -345,6 +360,7 @@ public class MainActivity extends Activity {
         screen.addView(top);
 
         VoxelWorldView world = new VoxelWorldView(this);
+        activeWorld = world;
         screen.addView(world, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout editorPanel = vertical();
