@@ -320,32 +320,79 @@ public class MainActivity extends Activity {
     private void open3DEditor() {
         LinearLayout screen = vertical();
         screen.setBackgroundColor(BG);
+
         LinearLayout top = horizontal();
-        top.setPadding(16, 14, 16, 10);
-        TextView back = actionButton("‹ Back", () -> showPage("Studio"), false);
-        top.addView(back);
-        TextView heading = label("  3D WORLD BUILDER", 17, WHITE, true);
-        top.addView(heading);
+        top.setPadding(16, 13, 16, 10);
+        TextView back = actionButton("‹", () -> showPage("Studio"), false);
+        top.addView(back, new LinearLayout.LayoutParams(44, 42));
+        LinearLayout titleGroup = vertical();
+        titleGroup.setPadding(12, 0, 0, 0);
+        titleGroup.addView(label("3D WORLD BUILDER", 16, WHITE, true));
+        titleGroup.addView(label("Untitled world  ·  Auto-saved", 11, MUTED, false));
+        top.addView(titleGroup, new LinearLayout.LayoutParams(0, -2, 1));
         screen.addView(top);
 
-        TextView instructions = label("Drag to rotate camera  •  Tap ground to place a block", 12, MUTED, false);
-        instructions.setPadding(16, 4, 16, 10);
-        screen.addView(instructions);
-
-        VoxelGLSurface world = new VoxelGLSurface(this);
+        VoxelWorldView world = new VoxelWorldView(this);
         screen.addView(world, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout controls = horizontal();
-        controls.setPadding(12, 10, 12, 14);
-        controls.addView(actionButton("+ Add block", () -> world.addAtCenter(), true),
-            new LinearLayout.LayoutParams(0, -2, 1));
-        controls.addView(actionButton("− Remove", () -> world.removeAtCenter(), false),
-            new LinearLayout.LayoutParams(0, -2, 1));
-        controls.addView(actionButton("Reset", world::clearWorld, false),
-            new LinearLayout.LayoutParams(0, -2, 1));
-        screen.addView(controls);
+        LinearLayout editorPanel = vertical();
+        editorPanel.setPadding(14, 11, 14, 12);
+        editorPanel.setBackground(rounded(0xff141624, 20));
 
+        LinearLayout paletteHeader = horizontal();
+        paletteHeader.addView(label("BLOCK PALETTE", 11, MUTED, true),
+            new LinearLayout.LayoutParams(0, -2, 1));
+        paletteHeader.addView(label("Tap a block to select", 10, MUTED, false));
+        editorPanel.addView(paletteHeader);
+        space(editorPanel, 9);
+
+        LinearLayout palette = horizontal();
+        int[] colors = {0xff7d6cff,0xff35c8d8,0xff4dc17b,0xffffad55,
+            0xffed648e,0xffb7c0d8,0xff79533e,0xfff0d978};
+        for (int i=0;i<colors.length;i++) {
+            final int type=i;
+            TextView swatch=label(" ",16,WHITE,true);
+            swatch.setGravity(Gravity.CENTER);
+            swatch.setBackground(rounded(colors[i],12));
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,38,1);
+            p.setMargins(2,0,2,0);
+            palette.addView(swatch,p);
+            swatch.setOnClickListener(v -> {
+                world.selectBlock(type);
+                world.setEraseMode(false);
+                Toast.makeText(this,"Block selected",Toast.LENGTH_SHORT).show();
+            });
+        }
+        editorPanel.addView(palette);
+        space(editorPanel, 10);
+
+        LinearLayout tools = horizontal();
+        tools.addView(actionButton("Undo", world::undo, false),
+            new LinearLayout.LayoutParams(0,42,1));
+        TextView eraseButton=actionButton("Erase", () -> {
+            boolean next=!world.isEraseMode();
+            world.setEraseMode(next);
+            eraseButtonLabel(eraseButton,next);
+        }, false);
+        tools.addView(eraseButton,new LinearLayout.LayoutParams(0,42,1));
+        tools.addView(actionButton("Clear", () -> new AlertDialog.Builder(this)
+            .setTitle("Clear this world?")
+            .setMessage("This removes every block from the current world. You can use Undo immediately afterwards.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Clear", (d,w) -> world.clearWorld()).show(),
+            false),new LinearLayout.LayoutParams(0,42,1));
+        tools.addView(actionButton("Save", () -> {
+            world.saveWorld();
+            Toast.makeText(this,"World saved on this device",Toast.LENGTH_SHORT).show();
+        }, true),new LinearLayout.LayoutParams(0,42,1));
+        editorPanel.addView(tools);
+        screen.addView(editorPanel);
         setContentView(screen);
+    }
+
+    private void eraseButtonLabel(TextView button, boolean enabled) {
+        button.setText(enabled ? "Erase: ON" : "Erase");
+        button.setBackground(rounded(enabled ? 0xffa43d63 : 0xff292b40, 14));
     }
 
     private void buildRewards() {
