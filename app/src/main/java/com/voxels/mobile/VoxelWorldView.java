@@ -49,7 +49,7 @@ public final class VoxelWorldView extends GLSurfaceView {
                         final float nx = e.getX() / Math.max(1f, getWidth());
                         final float ny = e.getY() / Math.max(1f, getHeight());
                         final boolean erase = eraseMode;
-                        world.tap(nx, ny, erase);
+                        queueEvent(() -> world.tap(nx, ny, erase));
                     }
                     performClick();
                     return true;
@@ -64,7 +64,7 @@ public final class VoxelWorldView extends GLSurfaceView {
     }
 
     public void selectBlock(int type) {
-        world.select(type);
+        queueEvent(() -> world.select(type));
     }
     public void setEraseMode(boolean enabled) {
         eraseMode = enabled;
@@ -73,13 +73,13 @@ public final class VoxelWorldView extends GLSurfaceView {
         return eraseMode;
     }
     public void undo() {
-        world.undo();
+        queueEvent(world::undo);
     }
     public void clearWorld() {
-        world.clear();
+        queueEvent(world::clear);
     }
     public void saveWorld() {
-        world.save();
+        queueEvent(world::save);
     }
 
     private static final class WorldRenderer implements Renderer {
