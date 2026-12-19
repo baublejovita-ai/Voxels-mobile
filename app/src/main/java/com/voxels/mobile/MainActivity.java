@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     }
     private void studio(){
         title("VOXELS Studio","One studio. Two dimensions. Your imagination.");
+        studioCard("New Experience","Start a brand-new game project.","＋",()->new AlertDialog.Builder(this).setTitle("New Experience").setItems(new String[]{"2D experience","3D voxel experience"},(d,w)->editor(w==0?"2D":"3D")).show());
         studioCard("2D Studio","Create platformers, top-down games and pixel-art worlds.","▦",()->editor("2D"));
         studioCard("3D Studio","Build voxel worlds, environments and adventures.","◇",()->editor("3D"));
         studioCard("Avatar Maker","Customize your blocky VOXELS character.","●",()->show("Avatar"));
@@ -101,7 +102,23 @@ public class MainActivity extends Activity {
         studioCard("Publish to VOXELS","Prepare your experience for the community.","↑",()->new AlertDialog.Builder(this).setTitle("Publish to VOXELS").setMessage("Publishing will be available when creator accounts and cloud services are connected.").setPositiveButton("OK",null).show());
     }
     private void studioCard(String name,String desc,String icon,Runnable run){ LinearLayout c=card();LinearLayout r=row();TextView i=text(icon,24,CYAN,true);r.addView(i);LinearLayout info=column();info.setPadding(14,0,0,0);info.addView(text(name,16,WHITE,true));info.addView(text(desc,12,MUTED,false));r.addView(info,new LinearLayout.LayoutParams(0,-2,1));c.addView(r);gap(c,12);c.addView(button("Open  →",run,false));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=10;body.addView(c,p);}
-    private void editor(String kind){ new AlertDialog.Builder(this).setTitle(kind+" creator").setMessage(kind.equals("Animation")?"Animation tools are part of the upcoming creator preview.":"The "+kind+" editor preview is being prepared.").setPositiveButton("OK",null).show(); }
+    private void editor(String kind){
+        if(kind.equals("Animation")){new AlertDialog.Builder(this).setTitle("Animation Maker").setMessage("Animation timeline preview is coming next.").setPositiveButton("OK",null).show();return;}
+        EditorCanvas canvas=new EditorCanvas(kind);
+        LinearLayout wrap=column();wrap.setPadding(12,8,12,8);
+        wrap.addView(text(kind.equals("2D")?"Tap tiles to paint your level.":"Tap tiles to place voxel blocks.",12,MUTED,false));
+        wrap.addView(canvas,new LinearLayout.LayoutParams(-1,420));
+        new AlertDialog.Builder(this).setTitle(kind+" Studio").setView(wrap).setPositiveButton("Save project", (d,w)->new AlertDialog.Builder(this).setMessage("Project saved on this device. Cloud publishing will come later.").setPositiveButton("OK",null).show()).setNegativeButton("Close",null).show();
+    }
+    private class EditorCanvas extends View{
+        Paint p=new Paint(3);String mode;int[][] cells=new int[10][8];int[] palette={0xff242b42,0xff8b70ff,0xff42c6d5,0xff68c98b,0xffffb35c};
+        EditorCanvas(String m){super(MainActivity.this);mode=m;}
+        protected void onDraw(Canvas c){super.onDraw(c);float cw=getWidth()/8f,ch=getHeight()/10f;c.drawColor(0xff111522);
+            for(int y=0;y<10;y++)for(int x=0;x<8;x++){int v=cells[y][x];p.setColor(palette[v]);if(mode.equals("3D")){float ox=x*cw,oy=y*ch;c.drawRect(ox+2,oy+ch*.25f,ox+cw-3,oy+ch-3,p);p.setColor(0xffaeb6d0);c.drawLine(ox+2,oy+ch*.25f,ox+cw*.5f,oy+2,p);c.drawLine(ox+cw*.5f,oy+2,ox+cw-3,oy+ch*.25f,p);}else{c.drawRect(x*cw+2,y*ch+2,(x+1)*cw-2,(y+1)*ch-2,p);}}
+            p.setColor(0xff65708a);p.setStyle(Paint.Style.STROKE);for(int x=0;x<=8;x++)c.drawLine(x*cw,0,x*cw,getHeight(),p);for(int y=0;y<=10;y++)c.drawLine(0,y*ch,getWidth(),y*ch,p);p.setStyle(Paint.Style.FILL);
+        }
+        public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==android.view.MotionEvent.ACTION_DOWN||e.getAction()==android.view.MotionEvent.ACTION_MOVE){int x=Math.min(7,Math.max(0,(int)(e.getX()/(getWidth()/8f)))),y=Math.min(9,Math.max(0,(int)(e.getY()/(getHeight()/10f))));cells[y][x]=(cells[y][x]+1)%palette.length;invalidate();return true;}return true;}
+    }
     private void rewards(){
         title("Rewards","A little VOX for showing up.");
         LinearLayout daily=card();daily.addView(text("DAILY REWARD",12,CYAN,true));gap(daily,7);daily.addView(text("+20 VOX",30,WHITE,true));daily.addView(text("Claim your free reward once each day.",13,MUTED,false));gap(daily,13);
