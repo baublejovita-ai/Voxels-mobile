@@ -19,6 +19,7 @@ public final class VoxelWorldView extends GLSurfaceView {
     private final WorldRenderer world;
     private float downX, downY;
     private boolean dragged;
+    private float pinchDistance;
     private boolean eraseMode;
 
     public VoxelWorldView(Context context) {
@@ -35,14 +36,28 @@ public final class VoxelWorldView extends GLSurfaceView {
                     downX = e.getX();
                     downY = e.getY();
                     dragged = false;
+                    pinchDistance = 0f;
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    pinchDistance = pointerDistance(e);
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (e.getPointerCount() >= 2) {
+                        float nextDistance = pointerDistance(e);
+                        if (pinchDistance > 0f && nextDistance > 0f) world.zoom(pinchDistance / nextDistance);
+                        pinchDistance = nextDistance;
+                        dragged = true;
+                        return true;
+                    }
                     float dx = e.getX() - downX;
                     float dy = e.getY() - downY;
                     if (Math.abs(dx) + Math.abs(dy) > 3f) dragged = true;
                     if (dragged) world.rotate(dx * 0.48f, dy * 0.38f);
                     downX = e.getX();
                     downY = e.getY();
+                    return true;
+                case MotionEvent.ACTION_POINTER_UP:
+                    pinchDistance = 0f;
                     return true;
                 case MotionEvent.ACTION_UP:
                     if (!dragged) {
@@ -56,6 +71,12 @@ public final class VoxelWorldView extends GLSurfaceView {
             }
             return true;
         });
+    }
+
+    private float pointerDistance(MotionEvent e) {
+        if (e.getPointerCount() < 2) return 0f;
+        float dx=e.getX(0)-e.getX(1), dy=e.getY(0)-e.getY(1);
+        return (float)Math.sqrt(dx*dx+dy*dy);
     }
 
     @Override public boolean performClick() {
@@ -107,7 +128,7 @@ public final class VoxelWorldView extends GLSurfaceView {
         private final int[] meshCounts = new int[PALETTE.length];
         private boolean meshDirty = true;
         private int gridVertexCount;
-        private volatile float yaw = 42f, pitch = 31f;
+        private volatile float yaw = 42f, pitch = 31f, zoomDistance = 19f;
         private volatile int selected = 0;
         private int width = 1, height = 1;
 
@@ -210,7 +231,7 @@ public final class VoxelWorldView extends GLSurfaceView {
 
         private void camera() {
             double y=Math.toRadians(yaw), p=Math.toRadians(pitch);
-            float distance=19f;
+            float distance=zoomDistance;
             float ex=(float)(Math.sin(y)*Math.cos(p)*distance);
             float ey=(float)(Math.sin(p)*distance+3.0f);
             float ez=(float)(Math.cos(y)*Math.cos(p)*distance);
@@ -291,6 +312,9 @@ public final class VoxelWorldView extends GLSurfaceView {
         void rotate(float dx,float dy) {
             yaw+=dx;
             pitch=Math.max(9f,Math.min(78f,pitch-dy));
+        }
+        void zoom(float factor) {
+            zoomDistance=Math.max(11f,Math.min(32f,zoomDistance*factor));
         }
         void select(int type) { selected=Math.max(0,Math.min(PALETTE.length-1,type)); }
 
