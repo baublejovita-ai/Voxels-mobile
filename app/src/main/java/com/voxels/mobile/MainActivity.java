@@ -604,9 +604,91 @@ public class MainActivity extends Activity {
     }
 
     private void showGamePreview() {
-        new AlertDialog.Builder(this).setTitle("Voxel Run")
-            .setMessage("This is a simple game preview. A full playable game is still being developed.")
-            .setPositiveButton("OK", (d, w) -> showPage("Discover")).show();
+        LinearLayout screen=vertical();
+        screen.setBackgroundColor(BG);
+        LinearLayout top=horizontal();
+        top.setPadding(16,14,16,12);
+        top.addView(actionButton("‹  Back",()->showPage("Discover"),false));
+        LinearLayout title=vertical();
+        title.setPadding(12,0,0,0);
+        title.addView(label("VOXEL RUN",16,WHITE,true));
+        title.addView(label("TAP TO JUMP  ·  A MINI GAME",9,CYAN,true));
+        top.addView(title);
+        screen.addView(top);
+        GamePreviewView game=new GamePreviewView();
+        screen.addView(game,new LinearLayout.LayoutParams(-1,0,1));
+        TextView hint=label("Tap anywhere to jump. Avoid the blocks and beat your best score.",11,MUTED,false);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(16,10,16,15);
+        screen.addView(hint);
+        setContentView(screen);
+    }
+
+    private class GamePreviewView extends View {
+        private final android.graphics.Paint p=new android.graphics.Paint(3);
+        private float playerY, velocity, obstacleX, elapsed;
+        private long lastFrame=0;
+        private int score=0, best=prefs.getInt("voxel_run_best",0);
+        private boolean gameOver=false;
+        private final float density=getResources().getDisplayMetrics().density;
+        GamePreviewView(){super(MainActivity.this);reset();}
+        private void reset(){
+            playerY=0;velocity=0;obstacleX=getWidth()+dp(80);score=0;
+            elapsed=0;gameOver=false;lastFrame=System.nanoTime();
+            invalidate();
+        }
+        @Override protected void onDraw(android.graphics.Canvas c){
+            float w=getWidth(),h=getHeight(),ground=h-dp(72);
+            c.drawColor(0xff10172a);
+            p.setShader(new android.graphics.LinearGradient(0,0,w,h,0xff293a68,0xff111827,android.graphics.Shader.TileMode.CLAMP));
+            c.drawRect(0,0,w,h,p);p.setShader(null);
+            p.setColor(0xff26324d);
+            for(int i=0;i<7;i++){
+                float sx=(i*dp(73)+dp(15))%Math.max(1,w);
+                c.drawCircle(sx,dp(35+(i*29)%105),dp(2),p);
+            }
+            p.setColor(0xff202b43);c.drawRect(0,ground,w,h,p);
+            p.setColor(0xff596a91);c.drawRect(0,ground,w,ground+dp(4),p);
+            if(!gameOver){
+                long now=System.nanoTime();
+                float dt=Math.min(0.04f,(now-lastFrame)/1000000000f);
+                lastFrame=now;elapsed+=dt;
+                velocity+=dp(1850)*dt;playerY+=velocity*dt;
+                float playerSize=dp(34);
+                if(playerY>ground-playerSize){playerY=ground-playerSize;velocity=0;}
+                obstacleX-=dp(245)*dt;
+                if(obstacleX<-dp(30)){obstacleX=w+dp(40);score++;if(score>best){best=score;prefs.edit().putInt("voxel_run_best",best).apply();}}
+                float px=dp(65),py=ground-playerSize-playerY;
+                if(obstacleX<px+playerSize-dp(5)&&obstacleX+dp(25)>px+dp(5)&&py+playerSize>ground-dp(48)){
+                    gameOver=true;
+                }
+            }
+            float size=dp(34),px=dp(65),py=ground-size-playerY;
+            p.setColor(0xff8c75ff);c.drawRoundRect(px,py,px+size,py+size,dp(7),dp(7),p);
+            p.setColor(0xffffffff);c.drawCircle(px+dp(11),py+dp(12),dp(3),p);c.drawCircle(px+dp(24),py+dp(12),dp(3),p);
+            p.setColor(0xff49dce8);c.drawRect(obstacleX,ground-dp(38),obstacleX+dp(25),ground,p);
+            p.setColor(WHITE);p.setTextSize(dp(19));p.setTypeface(Typeface.DEFAULT_BOLD);c.drawText("SCORE  "+score,dp(18),dp(35),p);
+            p.setTextSize(dp(11));p.setColor(0xffc2c9dc);c.drawText("BEST  "+best,dp(19),dp(55),p);
+            if(gameOver){
+                p.setColor(0xcc0b0d17);c.drawRoundRect(w/2-dp(135),h/2-dp(75),w/2+dp(135),h/2+dp(75),dp(20),dp(20),p);
+                p.setColor(WHITE);p.setTextSize(dp(23));p.setTextAlign(android.graphics.Paint.Align.CENTER);
+                c.drawText("RUN OVER",w/2,h/2-dp(19),p);
+                p.setTextSize(dp(13));p.setColor(0xffc5c9dc);c.drawText("Score: "+score+"   ·   Best: "+best,w/2,h/2+dp(9),p);
+                p.setColor(CYAN);c.drawText("TAP TO PLAY AGAIN",w/2,h/2+dp(39),p);
+                p.setTextAlign(android.graphics.Paint.Align.LEFT);
+            }else{
+                postInvalidateDelayed(16);
+            }
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            if(e.getAction()==MotionEvent.ACTION_DOWN){
+                if(gameOver){reset();return true;}
+                float ground=getHeight()-dp(72);
+                if(playerY<=1){velocity=-dp(650);}
+                return true;
+            }
+            return true;
+        }
     }
 
     // Real 3D scene: OpenGL ES 2.0 cube meshes, perspective projection and orbit camera.
