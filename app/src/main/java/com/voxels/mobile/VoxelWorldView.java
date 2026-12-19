@@ -308,6 +308,7 @@ public final class VoxelWorldView extends GLSurfaceView {
         void clear() {
             remember();
             for (int[][] plane:blocks) for (int[] row:plane) Arrays.fill(row,0);
+            meshDirty=true;
             persist();
         }
         void undo() {
@@ -315,6 +316,7 @@ public final class VoxelWorldView extends GLSurfaceView {
             String s=history.removeLast();
             int at=0;
             for (int y=0;y<SIZE;y++) for (int z=0;z<SIZE;z++) for (int x=0;x<SIZE;x++) blocks[x][y][z]=s.charAt(at++)-'0';
+            meshDirty=true;
             persist();
         }
 
