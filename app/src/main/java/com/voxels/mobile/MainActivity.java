@@ -652,6 +652,7 @@ public class MainActivity extends Activity {
         private boolean gameOver=false;
         private final float density=getResources().getDisplayMetrics().density;
         GamePreviewView(){super(MainActivity.this);reset();}
+        private float dp(float value){return value*density;}
         private void reset(){
             playerY=0;velocity=0;obstacleX=getWidth()+dp(80);score=0;
             elapsed=0;gameOver=false;lastFrame=System.nanoTime();
