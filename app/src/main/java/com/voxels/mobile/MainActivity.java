@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     private String selectedCategory = "All";
     private int avatarColor;
     private final int[] avatarColors = {
-        0xff8b70ff, 0xff38c6d9, 0xffffa45b, 0xff65c98a, 0xffff719d
+        0xff8b70ff, 0xff38c6d9, 0xffffa45b, 0xff65c98a, 0xffff719d, 0xffe6d76b
     };
 
     @Override public void onCreate(Bundle state) {
@@ -524,6 +524,26 @@ public class MainActivity extends Activity {
         }, !claimed));
         body.addView(daily);
         space(body, 15);
+        int completedCount = (taskDone("played") ? 1 : 0) + (taskDone("discovered") ? 1 : 0) + (taskDone("avatar") ? 1 : 0);
+        LinearLayout progress = card();
+        LinearLayout progressHead = horizontal();
+        progressHead.addView(label("TODAY'S PROGRESS", 11, MUTED, true), new LinearLayout.LayoutParams(0, -2, 1));
+        progressHead.addView(label(completedCount + " / 3", 12, CYAN, true));
+        progress.addView(progressHead);
+        space(progress, 10);
+        LinearLayout segments = horizontal();
+        String[] progressKeys = {"played","discovered","avatar"};
+        for (String key : progressKeys) {
+            View segment = new View(this);
+            segment.setBackground(rounded(taskDone(key) ? 0xff62d9a1 : 0xff30344a, 5));
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 7, 1);
+            sp.rightMargin = 5;
+            segments.addView(segment, sp);
+        }
+        progress.addView(segments);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(-1, -2);
+        progressParams.bottomMargin = 14;
+        body.addView(progress, progressParams);
         body.addView(label("DAILY CHALLENGES", 12, MUTED, true));
         space(body, 8);
         challengeCard("Play a game", "played");
