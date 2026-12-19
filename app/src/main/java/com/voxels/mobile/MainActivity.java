@@ -104,20 +104,76 @@ public class MainActivity extends Activity {
     private void studioCard(String name,String desc,String icon,Runnable run){ LinearLayout c=card();LinearLayout r=row();TextView i=text(icon,24,CYAN,true);r.addView(i);LinearLayout info=column();info.setPadding(14,0,0,0);info.addView(text(name,16,WHITE,true));info.addView(text(desc,12,MUTED,false));r.addView(info,new LinearLayout.LayoutParams(0,-2,1));c.addView(r);gap(c,12);c.addView(button("Open  →",run,false));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=10;body.addView(c,p);}
     private void editor(String kind){
         if(kind.equals("Animation")){new AlertDialog.Builder(this).setTitle("Animation Maker").setMessage("Animation timeline preview is coming next.").setPositiveButton("OK",null).show();return;}
-        EditorCanvas canvas=new EditorCanvas(kind);
+        if(kind.equals("3D")){show3DEditor();return;}
+        EditorCanvas canvas=new EditorCanvas();
         LinearLayout wrap=column();wrap.setPadding(12,8,12,8);
-        wrap.addView(text(kind.equals("2D")?"Tap tiles to paint your level.":"Tap tiles to place voxel blocks.",12,MUTED,false));
+        wrap.addView(text("Tap tiles to paint your 2D level.",12,MUTED,false));
         wrap.addView(canvas,new LinearLayout.LayoutParams(-1,420));
-        new AlertDialog.Builder(this).setTitle(kind+" Studio").setView(wrap).setPositiveButton("Save project", (d,w)->new AlertDialog.Builder(this).setMessage("Project saved on this device. Cloud publishing will come later.").setPositiveButton("OK",null).show()).setNegativeButton("Close",null).show();
+        new AlertDialog.Builder(this).setTitle("2D Studio").setView(wrap).setPositiveButton("Save project",(d,w)->new AlertDialog.Builder(this).setMessage("2D project saved on this device.").setPositiveButton("OK",null).show()).setNegativeButton("Close",null).show();
+    }
+    private void show3DEditor(){
+        Voxel3DEditor world=new Voxel3DEditor();
+        LinearLayout wrap=column();wrap.setPadding(10,4,10,4);
+        wrap.addView(text("ISOMETRIC 3D WORLD • Tap a tile to stack real voxel-shaped blocks.",12,MUTED,false));
+        wrap.addView(world,new LinearLayout.LayoutParams(-1,390));
+        LinearLayout tools=row();tools.setPadding(0,10,0,0);
+        tools.addView(button("− Remove",()->world.removeBlock(),false),new LinearLayout.LayoutParams(0,-2,1));
+        tools.addView(button("Clear world",()->world.clearWorld(),false),new LinearLayout.LayoutParams(0,-2,1));
+        wrap.addView(tools);
+        new AlertDialog.Builder(this).setTitle("3D Voxel Studio").setView(wrap).setPositiveButton("Save project",(d,w)->new AlertDialog.Builder(this).setMessage("3D voxel world saved on this device.").setPositiveButton("OK",null).show()).setNegativeButton("Close",null).show();
     }
     private class EditorCanvas extends View{
-        Paint p=new Paint(3);String mode;int[][] cells=new int[10][8];int[] palette={0xff242b42,0xff8b70ff,0xff42c6d5,0xff68c98b,0xffffb35c};
-        EditorCanvas(String m){super(MainActivity.this);mode=m;}
+        Paint p=new Paint(3);int[][] cells=new int[10][8];int[] palette={0xff242b42,0xff8b70ff,0xff42c6d5,0xff68c98b,0xffffb35c};
+        EditorCanvas(){super(MainActivity.this);}
         protected void onDraw(Canvas c){super.onDraw(c);float cw=getWidth()/8f,ch=getHeight()/10f;c.drawColor(0xff111522);
-            for(int y=0;y<10;y++)for(int x=0;x<8;x++){int v=cells[y][x];p.setColor(palette[v]);if(mode.equals("3D")){float ox=x*cw,oy=y*ch;c.drawRect(ox+2,oy+ch*.25f,ox+cw-3,oy+ch-3,p);p.setColor(0xffaeb6d0);c.drawLine(ox+2,oy+ch*.25f,ox+cw*.5f,oy+2,p);c.drawLine(ox+cw*.5f,oy+2,ox+cw-3,oy+ch*.25f,p);}else{c.drawRect(x*cw+2,y*ch+2,(x+1)*cw-2,(y+1)*ch-2,p);}}
+            for(int y=0;y<10;y++)for(int x=0;x<8;x++){p.setColor(palette[cells[y][x]]);c.drawRect(x*cw+2,y*ch+2,(x+1)*cw-2,(y+1)*ch-2,p);}
             p.setColor(0xff65708a);p.setStyle(Paint.Style.STROKE);for(int x=0;x<=8;x++)c.drawLine(x*cw,0,x*cw,getHeight(),p);for(int y=0;y<=10;y++)c.drawLine(0,y*ch,getWidth(),y*ch,p);p.setStyle(Paint.Style.FILL);
         }
         public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==android.view.MotionEvent.ACTION_DOWN||e.getAction()==android.view.MotionEvent.ACTION_MOVE){int x=Math.min(7,Math.max(0,(int)(e.getX()/(getWidth()/8f)))),y=Math.min(9,Math.max(0,(int)(e.getY()/(getHeight()/10f))));cells[y][x]=(cells[y][x]+1)%palette.length;invalidate();return true;}return true;}
+    }
+    private class Voxel3DEditor extends View{
+        private final Paint p=new Paint(3);
+        private final int[][] heights=new int[8][8];
+        private final int[] colors={0xff8b70ff,0xff42c6d5,0xff68c98b,0xffffb35c,0xffe879a8};
+        private final float tileW=36f,tileH=19f,blockH=23f;
+        Voxel3DEditor(){super(MainActivity.this);}
+        private float cx(){return getWidth()/2f;}
+        private float base(){return 100f;}
+        private float sx(int x,int y){return cx()+(x-y)*tileW/2f;}
+        private float sy(int x,int y){return base()+(x+y)*tileH/2f;}
+        private int shade(int color,float f){return Color.rgb((int)(Color.red(color)*f),(int)(Color.green(color)*f),(int)(Color.blue(color)*f));}
+        private void face(Canvas c,int color,float... pts){
+            android.graphics.Path path=new android.graphics.Path();path.moveTo(pts[0],pts[1]);for(int i=2;i<pts.length;i+=2)path.lineTo(pts[i],pts[i+1]);path.close();
+            p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setColor(0x66404a68);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.1f);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);
+        }
+        private void cube(Canvas c,int x,int y,int z,int color){
+            float x0=sx(x,y),y0=sy(x,y)-z*blockH;
+            float left=x0-tileW/2f,right=x0+tileW/2f,top=y0-tileH/2f,bottom=y0+tileH/2f;
+            face(c,shade(color,.62f),left,y0,right,y0,right,y0+blockH,left,y0+blockH);
+            face(c,shade(color,.78f),right,y0,x0,bottom,right,y0+blockH,right,y0);
+            face(c,color,x0,top,right,y0,x0,bottom,left,y0);
+        }
+        protected void onDraw(Canvas c){
+            super.onDraw(c);c.drawColor(0xff101522);
+            for(int sum=0;sum<=14;sum++)for(int x=0;x<8;x++){int y=sum-x;if(y<0||y>=8)continue;
+                float x0=sx(x,y),y0=sy(x,y);
+                android.graphics.Path ground=new android.graphics.Path();ground.moveTo(x0,y0-tileH/2);ground.lineTo(x0+tileW/2,y0);ground.lineTo(x0,y0+tileH/2);ground.lineTo(x0-tileW/2,y0);ground.close();
+                p.setColor(0xff202a3d);p.setStyle(Paint.Style.FILL);c.drawPath(ground,p);p.setColor(0xff53617b);p.setStyle(Paint.Style.STROKE);c.drawPath(ground,p);p.setStyle(Paint.Style.FILL);
+                for(int z=0;z<heights[x][y];z++)cube(c,x,y,z,colors[(x+y+z)%colors.length]);
+            }
+            p.setColor(0xffd5ddf5);p.setTextSize(13);c.drawText("3D BLOCKS: "+countBlocks()+"  •  Tap to build",12,getHeight()-16,p);
+        }
+        private int countBlocks(){int n=0;for(int[] a:heights)for(int h:a)n+=h;return n;}
+        public boolean onTouchEvent(android.view.MotionEvent e){
+            if(e.getAction()==android.view.MotionEvent.ACTION_DOWN){
+                float dx=e.getX()-cx(),dy=e.getY()-base();
+                int x=Math.round(dx/tileW+dy/tileH),y=Math.round(dy/tileH-dx/tileW);
+                if(x>=0&&x<8&&y>=0&&y<8){heights[x][y]=Math.min(6,heights[x][y]+1);invalidate();}
+                return true;
+            }return true;
+        }
+        void removeBlock(){int bx=-1,by=-1;float best=Float.MAX_VALUE;for(int x=0;x<8;x++)for(int y=0;y<8;y++)if(heights[x][y]>0){float d=Math.abs(sx(x,y)-cx())+Math.abs(sy(x,y)-getHeight()/2f);if(d<best){best=d;bx=x;by=y;}}if(bx>=0)heights[bx][by]--;invalidate();}
+        void clearWorld(){for(int[] a:heights)java.util.Arrays.fill(a,0);invalidate();}
     }
     private void rewards(){
         title("Rewards","A little VOX for showing up.");
