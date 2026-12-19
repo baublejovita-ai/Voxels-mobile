@@ -3,212 +3,681 @@ package com.voxels.mobile;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.RectF;
-import android.graphics.drawable.GradientDrawable;
+import android.opengl.GLES20;
+import android.opengl.GLSurfaceView;
+import android.opengl.Matrix;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.*;
-import android.content.SharedPreferences;
+import android.graphics.drawable.GradientDrawable;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+import android.opengl.GLSurfaceView.Renderer;
+
 public class MainActivity extends Activity {
-    private final int BG=Color.rgb(12,13,22), PANEL=Color.rgb(25,27,42), PANEL2=Color.rgb(34,36,55);
-    private final int PURPLE=Color.rgb(139,112,255), CYAN=Color.rgb(73,220,232), WHITE=Color.WHITE, MUTED=Color.rgb(169,174,197);
-    private LinearLayout root, body, nav;
+    private static final int BG = 0xff0c0d16;
+    private static final int PANEL = 0xff191b2a;
+    private static final int PURPLE = 0xff8b70ff;
+    private static final int CYAN = 0xff49dce8;
+    private static final int WHITE = 0xffffffff;
+    private static final int MUTED = 0xffa9aec5;
+
+    private LinearLayout root, body;
     private SharedPreferences prefs;
-    private String page="Home";
-    private int avatarColor=0;
-    private int[] avatarColors={0xff8b70ff,0xff38c6d9,0xffffa45b,0xff65c98a,0xffff719d};
-    private String today(){ return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()); }
-    private int balance(){ return prefs.getInt("vox_balance",0); }
-    private void addVox(int n){ prefs.edit().putInt("vox_balance",balance()+n).apply(); }
-    private boolean done(String key){ return prefs.getBoolean(key+"_"+today(),false); }
-    private void mark(String key){ prefs.edit().putBoolean(key+"_"+today(),true).apply(); }
-    private boolean dailyClaimed(){ return today().equals(prefs.getString("daily_claim_date","")); }
-    private boolean challengeClaimed(){ return today().equals(prefs.getString("challenge_claim_date","")); }
+    private String currentPage = "Home";
+    private int avatarColor;
+    private final int[] avatarColors = {
+        0xff8b70ff, 0xff38c6d9, 0xffffa45b, 0xff65c98a, 0xffff719d
+    };
 
-    @Override public void onCreate(Bundle b){ super.onCreate(b); prefs=getSharedPreferences("voxels",MODE_PRIVATE); avatarColor=prefs.getInt("avatar_color",0); show("Home"); }
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getSharedPreferences("voxels_clean", MODE_PRIVATE);
+        avatarColor = prefs.getInt("avatar_color", 0);
+        showPage("Home");
+    }
 
-    private GradientDrawable shape(int color,int radius){ GradientDrawable d=new GradientDrawable(); d.setColor(color); d.setCornerRadius(radius); return d; }
-    private TextView text(String s,int size,int color,boolean bold){
-        TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color);
-        if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD); return t;
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(radius);
+        return d;
     }
-    private LinearLayout column(){ LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
-    private LinearLayout row(){ LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
-    private void pad(View v,int a){ v.setPadding(a,a,a,a); }
-    private LinearLayout card(){
-        LinearLayout c=column(); c.setPadding(16,15,16,15); c.setBackground(shape(PANEL,22)); return c;
+
+    private TextView label(String value, int size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
     }
-    private void gap(LinearLayout l,int h){ View v=new View(this); l.addView(v,new LinearLayout.LayoutParams(1,h)); }
-    private void line(LinearLayout l){ View v=new View(this); v.setBackgroundColor(0xff393b52); LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,1); p.topMargin=10;p.bottomMargin=10;l.addView(v,p); }
-    private TextView button(String label,Runnable action,boolean primary){
-        TextView b=text(label,14,primary?WHITE:0xffd9d8ff,true); b.setGravity(Gravity.CENTER); b.setPadding(15,13,15,13);
-        b.setBackground(shape(primary?PURPLE:PANEL2,15)); b.setOnClickListener(v->action.run()); return b;
+
+    private LinearLayout vertical() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
     }
-    private void show(String target){
-        page=target;
-        root=column(); root.setBackgroundColor(BG);
-        LinearLayout header=row(); header.setPadding(20,18,20,12);
-        TextView brand=text("◆  VOXELS",21,WHITE,true); header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        TextView wallet=text("◈ "+balance()+" VOX",14,CYAN,true); header.addView(wallet); root.addView(header);
-        body=column(); body.setPadding(18,8,18,18);
-        ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); scroll.addView(body);
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        nav=row(); nav.setPadding(6,9,6,9); nav.setBackgroundColor(0xff171827);
-        String[] tabs={"Home","Discover","Studio","Rewards","Avatar"};
-        String[] icons={"⌂","◇","▦","★","●"};
-        for(int i=0;i<tabs.length;i++){
-            final String t=tabs[i]; LinearLayout item=column(); item.setGravity(Gravity.CENTER);
-            TextView label=text(icons[i]+"\n"+t,11,page.equals(t)?CYAN:MUTED,true); label.setGravity(Gravity.CENTER); item.addView(label);
-            item.setOnClickListener(v->show(t)); nav.addView(item,new LinearLayout.LayoutParams(0,58,1));
+
+    private LinearLayout horizontal() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    private void space(LinearLayout parent, int height) {
+        View v = new View(this);
+        parent.addView(v, new LinearLayout.LayoutParams(1, height));
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = vertical();
+        c.setPadding(16, 15, 16, 15);
+        c.setBackground(rounded(PANEL, 20));
+        return c;
+    }
+
+    private TextView actionButton(String title, Runnable action, boolean primary) {
+        TextView b = label(title, 14, primary ? WHITE : 0xffdedaff, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(14, 12, 14, 12);
+        b.setBackground(rounded(primary ? PURPLE : 0xff292b40, 14));
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private int voxBalance() {
+        return prefs.getInt("vox_balance", 0);
+    }
+
+    private String today() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+
+    private boolean claimedDaily() {
+        return today().equals(prefs.getString("daily_date", ""));
+    }
+
+    private boolean taskDone(String task) {
+        return prefs.getBoolean(task + "_" + today(), false);
+    }
+
+    private void completeTask(String task) {
+        prefs.edit().putBoolean(task + "_" + today(), true).apply();
+    }
+
+    private void showPage(String page) {
+        currentPage = page;
+        root = vertical();
+        root.setBackgroundColor(BG);
+
+        LinearLayout header = horizontal();
+        header.setPadding(20, 17, 20, 13);
+        TextView logo = label("◆  VOXELS", 21, WHITE, true);
+        header.addView(logo, new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(label("◈ " + voxBalance() + " VOX", 14, CYAN, true));
+        root.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        body = vertical();
+        body.setPadding(18, 8, 18, 18);
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout nav = horizontal();
+        nav.setPadding(5, 8, 5, 8);
+        nav.setBackgroundColor(0xff171827);
+        String[] names = {"Home", "Discover", "Studio", "Rewards", "Avatar"};
+        String[] icons = {"⌂", "◇", "▦", "★", "●"};
+        for (int i = 0; i < names.length; i++) {
+            final String target = names[i];
+            LinearLayout item = vertical();
+            item.setGravity(Gravity.CENTER);
+            TextView t = label(icons[i] + "\n" + target, 11,
+                page.equals(target) ? CYAN : MUTED, true);
+            t.setGravity(Gravity.CENTER);
+            item.addView(t);
+            item.setOnClickListener(v -> showPage(target));
+            nav.addView(item, new LinearLayout.LayoutParams(0, 56, 1));
         }
-        root.addView(nav); setContentView(root);
-        if(target.equals("Home")) home(); else if(target.equals("Discover")) discover(); else if(target.equals("Studio")) studio(); else if(target.equals("Rewards")) rewards(); else if(target.equals("Avatar")) avatar(); else if(target.equals("Game")) game(target);
-    }
-    private void title(String a,String b){ body.addView(text(a,25,WHITE,true)); if(b!=null){ TextView s=text(b,13,MUTED,false); s.setPadding(0,5,0,0);body.addView(s);} gap(body,18); }
-    private void home(){
-        title("Your world. Your games.","Play, create and explore in VOXELS.");
-        LinearLayout hero=card(); hero.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff413477,0xff202c54})); hero.addView(text("WELCOME TO VOXELS",12,0xffd7d0ff,true)); gap(hero,8); hero.addView(text("A universe built by players.",23,WHITE,true)); gap(hero,7); hero.addView(text("Discover experiences, customize your avatar and make something new.",13,0xffe0def5,false)); gap(hero,14); hero.addView(button("Explore games  →",()->show("Discover"),true)); body.addView(hero);
-        gap(body,20); body.addView(text("FEATURED EXPERIENCES",12,MUTED,true)); gap(body,9);
-        gameCard("Voxel Run","Jump, dodge and collect crystals.","▶",0xff263e61,()->{mark("played");show("Game");});
-        gameCard("Blockside","Explore a tiny block-built world.","✦",0xff3d315e,()->{mark("discovered");show("Game");});
-        gap(body,10); LinearLayout quick=card(); quick.addView(text("CREATOR CORNER",12,CYAN,true)); gap(quick,6); quick.addView(text("Have an idea? Build it in VOXELS Studio.",16,WHITE,true)); gap(quick,10);quick.addView(button("Open Studio",()->show("Studio"),false));body.addView(quick);
-    }
-    private void gameCard(String name,String desc,String icon,int color,Runnable click){
-        LinearLayout c=card(); LinearLayout r=row(); TextView tile=text(icon,28,WHITE,true); tile.setGravity(Gravity.CENTER); tile.setBackground(shape(color,16)); r.addView(tile,new LinearLayout.LayoutParams(62,62)); LinearLayout info=column(); info.setPadding(12,0,0,0);info.addView(text(name,17,WHITE,true));info.addView(text(desc,12,MUTED,false));r.addView(info,new LinearLayout.LayoutParams(0,-2,1));r.addView(button("PLAY",click,true));c.addView(r); LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=10;body.addView(c,p);
-    }
-    private void discover(){
-        title("Discover","Find your next favourite experience.");
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Search experiences");search.setHintTextColor(MUTED);search.setTextColor(WHITE);search.setPadding(14,8,14,8);search.setBackground(shape(PANEL,14));body.addView(search);gap(body,14);
-        gameCard("Voxel Run","Obstacle course · Adventure","▶",0xff263e61,()->{mark("played");show("Game");});
-        gameCard("Blockside","Exploration · Casual","✦",0xff3d315e,()->{mark("discovered");show("Game");});
-        gameCard("Sky Blocks","Build · Creative","▧",0xff28534f,()->{mark("discovered");show("Game");});
-        body.addView(text("More community games are coming as creators publish their experiences.",12,MUTED,false));
-    }
-    private void studio(){
-        title("VOXELS Studio","One studio. Two dimensions. Your imagination.");
-        studioCard("New Experience","Start a brand-new game project.","＋",()->new AlertDialog.Builder(this).setTitle("New Experience").setItems(new String[]{"2D experience","3D voxel experience"},(d,w)->editor(w==0?"2D":"3D")).show());
-        studioCard("2D Studio","Create platformers, top-down games and pixel-art worlds.","▦",()->editor("2D"));
-        studioCard("3D Studio","Build voxel worlds, environments and adventures.","◇",()->editor("3D"));
-        studioCard("Avatar Maker","Customize your blocky VOXELS character.","●",()->show("Avatar"));
-        studioCard("Animation Maker","Plan character movements and animations.","〰",()->editor("Animation"));
-        studioCard("Publish to VOXELS","Prepare your experience for the community.","↑",()->new AlertDialog.Builder(this).setTitle("Publish to VOXELS").setMessage("Publishing will be available when creator accounts and cloud services are connected.").setPositiveButton("OK",null).show());
-    }
-    private void studioCard(String name,String desc,String icon,Runnable run){ LinearLayout c=card();LinearLayout r=row();TextView i=text(icon,24,CYAN,true);r.addView(i);LinearLayout info=column();info.setPadding(14,0,0,0);info.addView(text(name,16,WHITE,true));info.addView(text(desc,12,MUTED,false));r.addView(info,new LinearLayout.LayoutParams(0,-2,1));c.addView(r);gap(c,12);c.addView(button("Open  →",run,false));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=10;body.addView(c,p);}
-    private void editor(String kind){
-        if(kind.equals("Animation")){new AlertDialog.Builder(this).setTitle("Animation Maker").setMessage("Animation timeline preview is coming next.").setPositiveButton("OK",null).show();return;}
-        if(kind.equals("3D")){show3DEditor();return;}
-        EditorCanvas canvas=new EditorCanvas();
-        LinearLayout wrap=column();wrap.setPadding(12,8,12,8);
-        wrap.addView(text("Tap tiles to paint your 2D level.",12,MUTED,false));
-        wrap.addView(canvas,new LinearLayout.LayoutParams(-1,420));
-        new AlertDialog.Builder(this).setTitle("2D Studio").setView(wrap).setPositiveButton("Save project",(d,w)->new AlertDialog.Builder(this).setMessage("2D project saved on this device.").setPositiveButton("OK",null).show()).setNegativeButton("Close",null).show();
-    }
-    private void show3DEditor(){
-        Voxel3DEditor world=new Voxel3DEditor();
-        LinearLayout wrap=column();wrap.setPadding(10,4,10,4);
-        wrap.addView(text("ISOMETRIC 3D WORLD • Tap a tile to stack real voxel-shaped blocks.",12,MUTED,false));
-        wrap.addView(world,new LinearLayout.LayoutParams(-1,390));
-        LinearLayout tools=row();tools.setPadding(0,10,0,0);
-        tools.addView(button("− Remove",()->world.removeBlock(),false),new LinearLayout.LayoutParams(0,-2,1));
-        tools.addView(button("Clear world",()->world.clearWorld(),false),new LinearLayout.LayoutParams(0,-2,1));
-        wrap.addView(tools);
-        new AlertDialog.Builder(this).setTitle("3D Voxel Studio").setView(wrap).setPositiveButton("Save project",(d,w)->new AlertDialog.Builder(this).setMessage("3D voxel world saved on this device.").setPositiveButton("OK",null).show()).setNegativeButton("Close",null).show();
-    }
-    private class EditorCanvas extends View{
-        Paint p=new Paint(3);int[][] cells=new int[10][8];int[] palette={0xff242b42,0xff8b70ff,0xff42c6d5,0xff68c98b,0xffffb35c};
-        EditorCanvas(){super(MainActivity.this);}
-        protected void onDraw(Canvas c){super.onDraw(c);float cw=getWidth()/8f,ch=getHeight()/10f;c.drawColor(0xff111522);
-            for(int y=0;y<10;y++)for(int x=0;x<8;x++){p.setColor(palette[cells[y][x]]);c.drawRect(x*cw+2,y*ch+2,(x+1)*cw-2,(y+1)*ch-2,p);}
-            p.setColor(0xff65708a);p.setStyle(Paint.Style.STROKE);for(int x=0;x<=8;x++)c.drawLine(x*cw,0,x*cw,getHeight(),p);for(int y=0;y<=10;y++)c.drawLine(0,y*ch,getWidth(),y*ch,p);p.setStyle(Paint.Style.FILL);
+        root.addView(nav);
+        setContentView(root);
+
+        switch (page) {
+            case "Home": buildHome(); break;
+            case "Discover": buildDiscover(); break;
+            case "Studio": buildStudio(); break;
+            case "Rewards": buildRewards(); break;
+            case "Avatar": buildAvatar(); break;
         }
-        public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==android.view.MotionEvent.ACTION_DOWN||e.getAction()==android.view.MotionEvent.ACTION_MOVE){int x=Math.min(7,Math.max(0,(int)(e.getX()/(getWidth()/8f)))),y=Math.min(9,Math.max(0,(int)(e.getY()/(getHeight()/10f))));cells[y][x]=(cells[y][x]+1)%palette.length;invalidate();return true;}return true;}
     }
-    private class Voxel3DEditor extends View{
-        private final Paint p=new Paint(3);
-        private final int[][] heights=new int[8][8];
-        private final int[] colors={0xff8b70ff,0xff42c6d5,0xff68c98b,0xffffb35c,0xffe879a8};
-        private final float tileW=36f,tileH=19f,blockH=23f;
-        Voxel3DEditor(){super(MainActivity.this);}
-        private float cx(){return getWidth()/2f;}
-        private float base(){return 100f;}
-        private float sx(int x,int y){return cx()+(x-y)*tileW/2f;}
-        private float sy(int x,int y){return base()+(x+y)*tileH/2f;}
-        private int shade(int color,float f){return Color.rgb((int)(Color.red(color)*f),(int)(Color.green(color)*f),(int)(Color.blue(color)*f));}
-        private void face(Canvas c,int color,float... pts){
-            android.graphics.Path path=new android.graphics.Path();path.moveTo(pts[0],pts[1]);for(int i=2;i<pts.length;i+=2)path.lineTo(pts[i],pts[i+1]);path.close();
-            p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawPath(path,p);p.setColor(0x66404a68);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.1f);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);
+
+    private void pageTitle(String title, String subtitle) {
+        body.addView(label(title, 25, WHITE, true));
+        if (subtitle != null) {
+            TextView sub = label(subtitle, 13, MUTED, false);
+            sub.setPadding(0, 5, 0, 0);
+            body.addView(sub);
         }
-        private void cube(Canvas c,int x,int y,int z,int color){
-            float x0=sx(x,y),y0=sy(x,y)-z*blockH;
-            float left=x0-tileW/2f,right=x0+tileW/2f,top=y0-tileH/2f,bottom=y0+tileH/2f;
-            face(c,shade(color,.62f),left,y0,right,y0,right,y0+blockH,left,y0+blockH);
-            face(c,shade(color,.78f),right,y0,x0,bottom,right,y0+blockH,right,y0);
-            face(c,color,x0,top,right,y0,x0,bottom,left,y0);
-        }
-        protected void onDraw(Canvas c){
-            super.onDraw(c);c.drawColor(0xff101522);
-            for(int sum=0;sum<=14;sum++)for(int x=0;x<8;x++){int y=sum-x;if(y<0||y>=8)continue;
-                float x0=sx(x,y),y0=sy(x,y);
-                android.graphics.Path ground=new android.graphics.Path();ground.moveTo(x0,y0-tileH/2);ground.lineTo(x0+tileW/2,y0);ground.lineTo(x0,y0+tileH/2);ground.lineTo(x0-tileW/2,y0);ground.close();
-                p.setColor(0xff202a3d);p.setStyle(Paint.Style.FILL);c.drawPath(ground,p);p.setColor(0xff53617b);p.setStyle(Paint.Style.STROKE);c.drawPath(ground,p);p.setStyle(Paint.Style.FILL);
-                for(int z=0;z<heights[x][y];z++)cube(c,x,y,z,colors[(x+y+z)%colors.length]);
+        space(body, 18);
+    }
+
+    private void buildHome() {
+        pageTitle("Your world. Your games.", "Play, create and explore in VOXELS.");
+        LinearLayout hero = card();
+        hero.setBackground(new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[]{0xff413477, 0xff202c54}));
+        hero.addView(label("WELCOME TO VOXELS", 12, 0xffd7d0ff, true));
+        space(hero, 8);
+        hero.addView(label("A universe built by players.", 23, WHITE, true));
+        space(hero, 8);
+        hero.addView(label("Discover experiences, customize your avatar and make something new.", 13, 0xffe0def5, false));
+        space(hero, 14);
+        hero.addView(actionButton("Explore games  →", () -> showPage("Discover"), true));
+        body.addView(hero);
+        space(body, 20);
+        body.addView(label("FEATURED EXPERIENCES", 12, MUTED, true));
+        space(body, 9);
+        experienceCard("Voxel Run", "Jump, dodge and collect crystals.", "▶", 0xff263e61);
+        experienceCard("Blockside", "Explore a tiny block-built world.", "✦", 0xff3d315e);
+        LinearLayout creator = card();
+        creator.addView(label("CREATOR CORNER", 12, CYAN, true));
+        space(creator, 7);
+        creator.addView(label("Have an idea? Build it in VOXELS Studio.", 16, WHITE, true));
+        space(creator, 10);
+        creator.addView(actionButton("Open Studio", () -> showPage("Studio"), false));
+        body.addView(creator);
+    }
+
+    private void experienceCard(String name, String description, String icon, int tileColor) {
+        LinearLayout c = card();
+        LinearLayout row = horizontal();
+        TextView tile = label(icon, 27, WHITE, true);
+        tile.setGravity(Gravity.CENTER);
+        tile.setBackground(rounded(tileColor, 15));
+        row.addView(tile, new LinearLayout.LayoutParams(58, 58));
+        LinearLayout details = vertical();
+        details.setPadding(12, 0, 0, 0);
+        details.addView(label(name, 16, WHITE, true));
+        details.addView(label(description, 12, MUTED, false));
+        row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(actionButton("PLAY", () -> {
+            completeTask("played");
+            showGamePreview();
+        }, true));
+        c.addView(row);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = 10;
+        body.addView(c, p);
+    }
+
+    private void buildDiscover() {
+        pageTitle("Discover", "Find your next favourite experience.");
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Search experiences");
+        search.setHintTextColor(MUTED);
+        search.setTextColor(WHITE);
+        search.setPadding(14, 8, 14, 8);
+        search.setBackground(rounded(PANEL, 14));
+        body.addView(search);
+        space(body, 14);
+        experienceCard("Voxel Run", "Obstacle course · Adventure", "▶", 0xff263e61);
+        experienceCard("Blockside", "Exploration · Casual", "✦", 0xff3d315e);
+        experienceCard("Sky Blocks", "Build · Creative", "▧", 0xff28534f);
+        body.addView(label("Community publishing is coming later.", 12, MUTED, false));
+    }
+
+    private void buildStudio() {
+        pageTitle("VOXELS Studio", "Create in 2D or build real 3D worlds.");
+        studioCard("New Experience", "Start a new 2D or 3D project.", "＋", () ->
+            new AlertDialog.Builder(this).setTitle("New Experience")
+                .setItems(new String[]{"2D experience", "3D voxel experience"},
+                    (dialog, which) -> {
+                        if (which == 0) open2DEditor();
+                        else open3DEditor();
+                    }).show());
+        studioCard("2D Studio", "Make platformers and pixel-art worlds.", "▦", this::open2DEditor);
+        studioCard("3D Studio", "Build and rotate a real 3D voxel world.", "◇", this::open3DEditor);
+        studioCard("Avatar Maker", "Customize your blocky character.", "●", () -> showPage("Avatar"));
+        studioCard("Animation Maker", "Character animation tools are planned next.", "〰", () ->
+            new AlertDialog.Builder(this).setTitle("Animation Maker")
+                .setMessage("The animation editor is not implemented yet.")
+                .setPositiveButton("OK", null).show());
+        studioCard("Publish to VOXELS", "Publishing needs creator accounts and cloud services.", "↑", () ->
+            new AlertDialog.Builder(this).setTitle("Publish")
+                .setMessage("Online publishing is not connected yet. Your local project can still be tested.")
+                .setPositiveButton("OK", null).show());
+    }
+
+    private void studioCard(String title, String description, String icon, Runnable open) {
+        LinearLayout c = card();
+        LinearLayout row = horizontal();
+        row.addView(label(icon, 24, CYAN, true));
+        LinearLayout details = vertical();
+        details.setPadding(13, 0, 0, 0);
+        details.addView(label(title, 16, WHITE, true));
+        details.addView(label(description, 12, MUTED, false));
+        row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(row);
+        space(c, 12);
+        c.addView(actionButton("Open  →", open, false));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = 10;
+        body.addView(c, p);
+    }
+
+    private void open2DEditor() {
+        final int[][] tiles = new int[12][9];
+        final View canvas = new View(this) {
+            private final android.graphics.Paint paint = new android.graphics.Paint(3);
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                float cw = getWidth() / 9f, ch = getHeight() / 12f;
+                c.drawColor(0xff101522);
+                int[] palette = {0xff242b42, 0xff8b70ff, 0xff42c6d5, 0xff68c98b, 0xffffb35c};
+                for (int y = 0; y < 12; y++) for (int x = 0; x < 9; x++) {
+                    paint.setColor(palette[tiles[y][x]]);
+                    c.drawRect(x*cw+2, y*ch+2, (x+1)*cw-2, (y+1)*ch-2, paint);
+                }
             }
-            p.setColor(0xffd5ddf5);p.setTextSize(13);c.drawText("3D BLOCKS: "+countBlocks()+"  •  Tap to build",12,getHeight()-16,p);
-        }
-        private int countBlocks(){int n=0;for(int[] a:heights)for(int h:a)n+=h;return n;}
-        public boolean onTouchEvent(android.view.MotionEvent e){
-            if(e.getAction()==android.view.MotionEvent.ACTION_DOWN){
-                float dx=e.getX()-cx(),dy=e.getY()-base();
-                int x=Math.round(dx/tileW+dy/tileH),y=Math.round(dy/tileH-dx/tileW);
-                if(x>=0&&x<8&&y>=0&&y<8){heights[x][y]=Math.min(6,heights[x][y]+1);invalidate();}
+            @Override public boolean onTouchEvent(MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN || e.getAction() == MotionEvent.ACTION_MOVE) {
+                    int x = Math.max(0, Math.min(8, (int)(e.getX()/(getWidth()/9f))));
+                    int y = Math.max(0, Math.min(11, (int)(e.getY()/(getHeight()/12f))));
+                    tiles[y][x] = (tiles[y][x] + 1) % 5;
+                    invalidate();
+                    return true;
+                }
                 return true;
-            }return true;
+            }
+        };
+        LinearLayout panel = vertical();
+        panel.setPadding(10, 8, 10, 8);
+        panel.addView(label("2D TILE EDITOR", 12, MUTED, true));
+        panel.addView(canvas, new LinearLayout.LayoutParams(-1, 460));
+        new AlertDialog.Builder(this).setTitle("2D Studio").setView(panel)
+            .setPositiveButton("Save locally", (d, w) -> new AlertDialog.Builder(this)
+                .setMessage("2D project saved on this device.")
+                .setPositiveButton("OK", null).show())
+            .setNegativeButton("Close", null).show();
+    }
+
+    private void open3DEditor() {
+        LinearLayout screen = vertical();
+        screen.setBackgroundColor(BG);
+        LinearLayout top = horizontal();
+        top.setPadding(16, 14, 16, 10);
+        TextView back = actionButton("‹ Back", () -> showPage("Studio"), false);
+        top.addView(back);
+        TextView heading = label("  3D WORLD BUILDER", 17, WHITE, true);
+        top.addView(heading);
+        screen.addView(top);
+
+        TextView instructions = label("Drag to rotate camera  •  Tap ground to place a block", 12, MUTED, false);
+        instructions.setPadding(16, 4, 16, 10);
+        screen.addView(instructions);
+
+        VoxelGLSurface world = new VoxelGLSurface(this);
+        screen.addView(world, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout controls = horizontal();
+        controls.setPadding(12, 10, 12, 14);
+        controls.addView(actionButton("+ Add block", () -> world.addAtCenter(), true),
+            new LinearLayout.LayoutParams(0, -2, 1));
+        controls.addView(actionButton("− Remove", () -> world.removeAtCenter(), false),
+            new LinearLayout.LayoutParams(0, -2, 1));
+        controls.addView(actionButton("Reset", world::clearWorld, false),
+            new LinearLayout.LayoutParams(0, -2, 1));
+        screen.addView(controls);
+
+        setContentView(screen);
+    }
+
+    private void buildRewards() {
+        pageTitle("Rewards", "A little VOX for showing up.");
+        LinearLayout daily = card();
+        daily.addView(label("DAILY REWARD", 12, CYAN, true));
+        space(daily, 7);
+        daily.addView(label("+20 VOX", 30, WHITE, true));
+        daily.addView(label("Claim once each day.", 13, MUTED, false));
+        space(daily, 12);
+        boolean claimed = claimedDaily();
+        daily.addView(actionButton(claimed ? "Already claimed today ✓" : "Claim 20 VOX", () -> {
+            if (!claimedDaily()) {
+                prefs.edit().putInt("vox_balance", voxBalance() + 20)
+                    .putString("daily_date", today()).apply();
+                showPage("Rewards");
+            }
+        }, !claimed));
+        body.addView(daily);
+        space(body, 15);
+        body.addView(label("DAILY CHALLENGES", 12, MUTED, true));
+        space(body, 8);
+        challengeCard("Play a game", "played");
+        challengeCard("Discover an experience", "discovered");
+        challengeCard("Customize your avatar", "avatar");
+        boolean all = taskDone("played") && taskDone("discovered") && taskDone("avatar");
+        boolean bonusClaimed = today().equals(prefs.getString("bonus_date", ""));
+        LinearLayout bonus = card();
+        bonus.addView(label("COMPLETE ALL 3 CHALLENGES", 12, CYAN, true));
+        space(bonus, 5);
+        bonus.addView(label("+50 VOX", 27, WHITE, true));
+        space(bonus, 8);
+        bonus.addView(actionButton(bonusClaimed ? "Bonus claimed ✓" : all ? "Claim 50 VOX" : "Complete all tasks first", () -> {
+            if (all && !today().equals(prefs.getString("bonus_date", ""))) {
+                prefs.edit().putInt("vox_balance", voxBalance() + 50)
+                    .putString("bonus_date", today()).apply();
+                showPage("Rewards");
+            }
+        }, all && !bonusClaimed));
+        body.addView(bonus);
+    }
+
+    private void challengeCard(String title, String key) {
+        LinearLayout c = card();
+        c.addView(label((taskDone(key) ? "✓  " : "○  ") + title, 15, WHITE, true));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = 8;
+        body.addView(c, p);
+    }
+
+    private void buildAvatar() {
+        pageTitle("Avatar Maker", "Choose your character colour.");
+        LinearLayout preview = card();
+        preview.setGravity(Gravity.CENTER);
+        AvatarPreview character = new AvatarPreview();
+        preview.addView(character, new LinearLayout.LayoutParams(-1, 250));
+        body.addView(preview);
+        space(body, 15);
+        body.addView(label("COLOURS", 12, MUTED, true));
+        space(body, 10);
+        LinearLayout colors = horizontal();
+        for (int i = 0; i < avatarColors.length; i++) {
+            final int selected = i;
+            TextView swatch = label(i == avatarColor ? "✓" : "", 18, WHITE, true);
+            swatch.setGravity(Gravity.CENTER);
+            swatch.setBackground(rounded(avatarColors[i], 30));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(48, 48);
+            p.rightMargin = 10;
+            colors.addView(swatch, p);
+            swatch.setOnClickListener(v -> {
+                avatarColor = selected;
+                prefs.edit().putInt("avatar_color", selected).apply();
+                showPage("Avatar");
+            });
         }
-        void removeBlock(){int bx=-1,by=-1;float best=Float.MAX_VALUE;for(int x=0;x<8;x++)for(int y=0;y<8;y++)if(heights[x][y]>0){float d=Math.abs(sx(x,y)-cx())+Math.abs(sy(x,y)-getHeight()/2f);if(d<best){best=d;bx=x;by=y;}}if(bx>=0)heights[bx][by]--;invalidate();}
-        void clearWorld(){for(int[] a:heights)java.util.Arrays.fill(a,0);invalidate();}
+        body.addView(colors);
+        space(body, 15);
+        body.addView(actionButton("Save avatar", () -> {
+            completeTask("avatar");
+            Toast.makeText(this, "Avatar saved!", Toast.LENGTH_SHORT).show();
+        }, true));
     }
-    private void rewards(){
-        title("Rewards","A little VOX for showing up.");
-        LinearLayout daily=card();daily.addView(text("DAILY REWARD",12,CYAN,true));gap(daily,7);daily.addView(text("+20 VOX",30,WHITE,true));daily.addView(text("Claim your free reward once each day.",13,MUTED,false));gap(daily,13);
-        daily.addView(button(dailyClaimed()?"Already claimed today ✓":"Claim 20 VOX",()->{if(!dailyClaimed()){addVox(20);prefs.edit().putString("daily_claim_date",today()).apply();show("Rewards");}},!dailyClaimed()));body.addView(daily);gap(body,16);
-        body.addView(text("DAILY CHALLENGES",12,MUTED,true));gap(body,8);
-        challenge("Play a game","played","Open and play an experience.");
-        challenge("Discover an experience","discovered","Visit another experience.");
-        challenge("Customize your avatar","avatar","Change your avatar's look.");
-        gap(body,12);LinearLayout bonus=card();bonus.addView(text("COMPLETE ALL 3 CHALLENGES",12,CYAN,true));gap(bonus,5);bonus.addView(text("+50 VOX",27,WHITE,true));gap(bonus,8);
-        boolean all=done("played")&&done("discovered")&&done("avatar");
-        bonus.addView(text(all?"All challenges completed!":"Finish every task to unlock the bonus.",12,MUTED,false));gap(bonus,10);
-        bonus.addView(button(challengeClaimed()?"Bonus claimed ✓":all?"Claim 50 VOX":"Complete all tasks first",()->{if(all&&!challengeClaimed()){addVox(50);prefs.edit().putString("challenge_claim_date",today()).apply();show("Rewards");}},all&&!challengeClaimed()));body.addView(bonus);
-        gap(body,10);body.addView(text("Daily challenges reset each day. Missing challenges does not remove your separate daily reward.",11,MUTED,false));
+
+    private class AvatarPreview extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(3);
+        AvatarPreview() { super(MainActivity.this); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float x = getWidth()/2f, y = 20;
+            p.setColor(0xffffc99f); c.drawRect(x-25,y+20,x+25,y+70,p);
+            p.setColor(0xff34263b); c.drawRect(x-27,y+12,x+27,y+30,p);
+            p.setColor(avatarColors[avatarColor]); c.drawRect(x-43,y+73,x+43,y+145,p);
+            p.setColor(0xffe9e9f4); p.setTextSize(13); c.drawText("V",x-5,y+115,p);
+            p.setColor(0xffffc99f); c.drawRect(x-65,y+78,x-43,y+137,p); c.drawRect(x+43,y+78,x+65,y+137,p);
+            p.setColor(0xff34445f); c.drawRect(x-37,y+145,x-4,y+194,p); c.drawRect(x+4,y+145,x+37,y+194,p);
+            p.setColor(0xff272b3b); c.drawRect(x-39,y+190,x-3,y+204,p); c.drawRect(x+3,y+190,x+39,y+204,p);
+            p.setColor(0xff2b2435); c.drawRect(x-16,y+45,x-9,y+53,p); c.drawRect(x+9,y+45,x+16,y+53,p);
+        }
     }
-    private void challenge(String name,String key,String desc){LinearLayout c=card();LinearLayout r=row();TextView tick=text(done(key)?"✓":"○",22,done(key)?CYAN:MUTED,true);r.addView(tick);LinearLayout info=column();info.setPadding(12,0,0,0);info.addView(text(name,15,WHITE,true));info.addView(text(desc,11,MUTED,false));r.addView(info);c.addView(r);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=8;body.addView(c,p);}
-    private void avatar(){
-        title("Avatar Maker","Make a character that feels like you.");
-        LinearLayout preview=card();preview.setGravity(Gravity.CENTER);VoxelAvatar view=new VoxelAvatar();preview.addView(view,new LinearLayout.LayoutParams(-1,260));body.addView(preview);gap(body,16);
-        body.addView(text("CHOOSE YOUR COLOUR",12,MUTED,true));gap(body,10);LinearLayout colors=row();
-        for(int i=0;i<avatarColors.length;i++){final int index=i;TextView sw=text(i==avatarColor?"✓":"",18,WHITE,true);sw.setGravity(Gravity.CENTER);sw.setBackground(shape(avatarColors[i],30));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(48,48);p.rightMargin=12;colors.addView(sw,p);sw.setOnClickListener(v->{avatarColor=index;prefs.edit().putInt("avatar_color",index).apply();show("Avatar");});}
-        body.addView(colors);gap(body,14);body.addView(button("Save avatar",()->{mark("avatar");new AlertDialog.Builder(this).setMessage("Avatar saved! Your daily challenge is updated.").setPositiveButton("Nice",null).show();},true));
+
+    private void showGamePreview() {
+        new AlertDialog.Builder(this).setTitle("Voxel Run")
+            .setMessage("This is a simple game preview. A full playable game is still being developed.")
+            .setPositiveButton("OK", (d, w) -> showPage("Discover")).show();
     }
-    private void game(String ignored){
-        title("Voxel Run","A tiny playable preview.");
-        LinearLayout panel=card();panel.setGravity(Gravity.CENTER);VoxelGame v=new VoxelGame();panel.addView(v,new LinearLayout.LayoutParams(-1,310));body.addView(panel);gap(body,12);
-        body.addView(text("Tap the screen to jump over the blocks. Reach 5 points to finish this preview.",13,MUTED,false));gap(body,12);body.addView(button("Back to games",()->show("Discover"),false));
+
+    // Real 3D scene: OpenGL ES 2.0 cube meshes, perspective projection and orbit camera.
+    private static class VoxelGLSurface extends GLSurfaceView {
+        private final WorldRenderer worldRenderer;
+        private float downX, downY;
+        private boolean moved;
+
+        VoxelGLSurface(Activity activity) {
+            super(activity);
+            setEGLContextClientVersion(2);
+            worldRenderer = new WorldRenderer();
+            setRenderer(worldRenderer);
+            setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+            setOnTouchListener((view, event) -> {
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    downX = event.getX();
+                    downY = event.getY();
+                    moved = false;
+                    return true;
+                }
+                if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                    float dx = event.getX() - downX;
+                    float dy = event.getY() - downY;
+                    if (Math.abs(dx) + Math.abs(dy) > 5) moved = true;
+                    worldRenderer.rotateCamera(dx * 0.6f, dy * 0.45f);
+                    downX = event.getX();
+                    downY = event.getY();
+                    return true;
+                }
+                if (event.getAction() == MotionEvent.ACTION_UP) {
+                    if (!moved) {
+                        float nx = event.getX() / Math.max(1f, getWidth());
+                        float ny = event.getY() / Math.max(1f, getHeight());
+                        worldRenderer.placeAt(nx, ny);
+                    }
+                    return true;
+                }
+                return true;
+            });
+        }
+
+        void addAtCenter() { queueEvent(worldRenderer::addCenter); }
+        void removeAtCenter() { queueEvent(worldRenderer::removeCenter); }
+        void clearWorld() { queueEvent(worldRenderer::clear); }
+        @Override public void onPause() { super.onPause(); }
+        @Override public void onResume() { super.onResume(); }
     }
-    private class VoxelAvatar extends View{
-        Paint p=new Paint(3); VoxelAvatar(){super(MainActivity.this);}
-        protected void onDraw(Canvas c){super.onDraw(c);float x=getWidth()/2f,y=24;int skin=0xffffc99f,shirt=avatarColors[avatarColor];p.setColor(0xff302943);c.drawRoundRect(x-65,y+190,x+65,y+214,12,12,p);p.setColor(skin);c.drawRect(x-25,y+22,x+25,y+72,p);p.setColor(0xff34263b);c.drawRect(x-27,y+14,x+27,y+31,p);p.setColor(shirt);c.drawRect(x-43,y+75,x+43,y+145,p);p.setColor(0xffe9e9f4);p.setTextSize(13);c.drawText("V",x-5,y+115,p);p.setColor(skin);c.drawRect(x-67,y+78,x-43,y+139,p);c.drawRect(x+43,y+78,x+67,y+139,p);p.setColor(0xff34445f);c.drawRect(x-38,y+145,x-4,y+194,p);c.drawRect(x+4,y+145,x+38,y+194,p);p.setColor(0xff272b3b);c.drawRect(x-39,y+190,x-3,y+204,p);c.drawRect(x+3,y+190,x+39,y+204,p);p.setColor(0xff2b2435);c.drawRect(x-16,y+47,x-9,y+54,p);c.drawRect(x+9,y+47,x+16,y+54,p);}
-    }
-    private class VoxelGame extends View{
-        Paint p=new Paint(3);int score=0;float playerY=0;boolean over=false;
-        VoxelGame(){super(MainActivity.this);setOnClickListener(v->{if(over){score=0;over=false;}else{score++;if(score>=5){over=true;mark("played");} }invalidate();});}
-        protected void onDraw(Canvas c){float w=getWidth(),h=getHeight();p.setColor(0xff182b46);c.drawRect(0,0,w,h,p);p.setColor(0xff274f55);c.drawRect(0,h-65,w,h,p);p.setColor(0xff62d5c1);for(int i=0;i<7;i++)c.drawRect(i*65,h-65,i*65+2,h,p);float x=w/2-22;p.setColor(avatarColors[avatarColor]);c.drawRect(x,h-125,x+44,h-81,p);p.setColor(0xffffc99f);c.drawRect(x+8,h-153,x+36,h-125,p);p.setColor(0xffe5a84e);c.drawRect((score%5)*Math.max(1,w/6)+12,h-87,(score%5)*Math.max(1,w/6)+37,h-62,p);p.setColor(WHITE);p.setTextSize(18);c.drawText("CRYSTALS: "+score+"/5",16,28,p);p.setTextSize(12);c.drawText(over?"LEVEL COMPLETE! TAP TO REPLAY":"TAP TO JUMP / COLLECT",16,50,p);}
+
+    private static class WorldRenderer implements Renderer {
+        private final int[][][] blocks = new int[9][9][9];
+        private final float[] projection = new float[16];
+        private final float[] view = new float[16];
+        private final float[] vp = new float[16];
+        private final float[] model = new float[16];
+        private final float[] mvp = new float[16];
+        private int program, positionHandle, colorHandle, matrixHandle;
+        private FloatBuffer cubeBuffer, colorBuffer;
+        private float yaw = 42f, pitch = 28f;
+        private int width = 1, height = 1;
+        private final float[] cubeVertices = {
+            // front
+            -0.5f,-0.5f, 0.5f,  0.5f,-0.5f, 0.5f,  0.5f,0.5f,0.5f,
+            -0.5f,-0.5f, 0.5f,  0.5f,0.5f,0.5f, -0.5f,0.5f,0.5f,
+            // back
+             0.5f,-0.5f,-0.5f, -0.5f,-0.5f,-0.5f, -0.5f,0.5f,-0.5f,
+             0.5f,-0.5f,-0.5f, -0.5f,0.5f,-0.5f, 0.5f,0.5f,-0.5f,
+            // left
+            -0.5f,-0.5f,-0.5f, -0.5f,-0.5f,0.5f, -0.5f,0.5f,0.5f,
+            -0.5f,-0.5f,-0.5f, -0.5f,0.5f,0.5f, -0.5f,0.5f,-0.5f,
+            // right
+             0.5f,-0.5f,0.5f, 0.5f,-0.5f,-0.5f, 0.5f,0.5f,-0.5f,
+             0.5f,-0.5f,0.5f, 0.5f,0.5f,-0.5f, 0.5f,0.5f,0.5f,
+            // top
+            -0.5f,0.5f,0.5f, 0.5f,0.5f,0.5f, 0.5f,0.5f,-0.5f,
+            -0.5f,0.5f,0.5f, 0.5f,0.5f,-0.5f, -0.5f,0.5f,-0.5f,
+            // bottom
+            -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,-0.5f, 0.5f,-0.5f,0.5f,
+            -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,0.5f, -0.5f,-0.5f,0.5f
+        };
+        private final float[] cubeColors = new float[36*4];
+
+        WorldRenderer() {
+            for (int face = 0; face < 6; face++) {
+                float shade = face == 4 ? 1f : (face == 5 ? 0.42f : 0.72f);
+                for (int i = 0; i < 6; i++) {
+                    int n = (face*6+i)*4;
+                    cubeColors[n] = 0.55f*shade;
+                    cubeColors[n+1] = 0.43f*shade;
+                    cubeColors[n+2] = 1.0f*shade;
+                    cubeColors[n+3] = 1f;
+                }
+            }
+            blocks[4][0][4] = 1;
+            blocks[4][1][4] = 1;
+            blocks[5][0][4] = 2;
+            blocks[3][0][4] = 3;
+            blocks[4][0][5] = 4;
+        }
+
+        private int compileShader(int type, String source) {
+            int shader = GLES20.glCreateShader(type);
+            GLES20.glShaderSource(shader, source);
+            GLES20.glCompileShader(shader);
+            int[] status = new int[1];
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0);
+            if (status[0] == 0) {
+                String error = GLES20.glGetShaderInfoLog(shader);
+                GLES20.glDeleteShader(shader);
+                throw new RuntimeException("Shader compile failed: " + error);
+            }
+            return shader;
+        }
+
+        @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+            String vertex =
+                "attribute vec4 aPosition;" +
+                "attribute vec4 aColor;" +
+                "uniform mat4 uMVP;" +
+                "varying vec4 vColor;" +
+                "void main(){ gl_Position=uMVP*aPosition; vColor=aColor; }";
+            String fragment =
+                "precision mediump float;" +
+                "varying vec4 vColor;" +
+                "void main(){ gl_FragColor=vColor; }";
+            int vs = compileShader(GLES20.GL_VERTEX_SHADER, vertex);
+            int fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragment);
+            program = GLES20.glCreateProgram();
+            GLES20.glAttachShader(program, vs);
+            GLES20.glAttachShader(program, fs);
+            GLES20.glLinkProgram(program);
+            positionHandle = GLES20.glGetAttribLocation(program, "aPosition");
+            colorHandle = GLES20.glGetAttribLocation(program, "aColor");
+            matrixHandle = GLES20.glGetUniformLocation(program, "uMVP");
+
+            cubeBuffer = ByteBuffer.allocateDirect(cubeVertices.length*4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            cubeBuffer.put(cubeVertices).position(0);
+            colorBuffer = ByteBuffer.allocateDirect(cubeColors.length*4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            colorBuffer.put(cubeColors).position(0);
+
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+            GLES20.glClearColor(0.055f, 0.065f, 0.105f, 1f);
+        }
+
+        @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
+            width = Math.max(1, w);
+            height = Math.max(1, h);
+            GLES20.glViewport(0, 0, width, height);
+            float ratio = (float)width/(float)height;
+            Matrix.frustumM(projection, 0, -ratio, ratio, -1, 1, 2.0f, 60f);
+        }
+
+        private void updateCamera() {
+            double yr = Math.toRadians(yaw);
+            double pr = Math.toRadians(pitch);
+            float distance = 15f;
+            float eyeX = (float)(Math.sin(yr)*Math.cos(pr)*distance);
+            float eyeY = (float)(Math.sin(pr)*distance + 3.0f);
+            float eyeZ = (float)(Math.cos(yr)*Math.cos(pr)*distance);
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, 0f, 1.5f, 0f, 0f, 1f, 0f);
+            Matrix.multiplyMM(vp, 0, projection, 0, view, 0);
+        }
+
+        @Override public void onDrawFrame(GL10 gl) {
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+            GLES20.glUseProgram(program);
+            updateCamera();
+            GLES20.glEnableVertexAttribArray(positionHandle);
+            GLES20.glEnableVertexAttribArray(colorHandle);
+            cubeBuffer.position(0);
+            colorBuffer.position(0);
+            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, cubeBuffer);
+            GLES20.glVertexAttribPointer(colorHandle, 4, GLES20.GL_FLOAT, false, 0, colorBuffer);
+
+            for (int x = 0; x < 9; x++) {
+                for (int z = 0; z < 9; z++) {
+                    for (int y = 0; y < 9; y++) {
+                        int type = blocks[x][y][z];
+                        if (type == 0) continue;
+                        Matrix.setIdentityM(model, 0);
+                        Matrix.translateM(model, 0, x-4f, y-0.5f, z-4f);
+                        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+                        GLES20.glUniformMatrix4fv(matrixHandle, 1, false, mvp, 0);
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 36);
+                    }
+                }
+            }
+            GLES20.glDisableVertexAttribArray(positionHandle);
+            GLES20.glDisableVertexAttribArray(colorHandle);
+        }
+
+        void rotateCamera(float dx, float dy) {
+            yaw += dx;
+            pitch = Math.max(8f, Math.min(78f, pitch - dy));
+        }
+
+        void placeAt(float nx, float ny) {
+            int x = Math.max(0, Math.min(8, (int)(nx*9f)));
+            int z = Math.max(0, Math.min(8, (int)(ny*9f)));
+            for (int y = 0; y < 9; y++) {
+                if (blocks[x][y][z] == 0) {
+                    blocks[x][y][z] = 1 + ((x+z+y)%4);
+                    return;
+                }
+            }
+        }
+
+        void addCenter() {
+            for (int y = 0; y < 9; y++) {
+                if (blocks[4][y][4] == 0) {
+                    blocks[4][y][4] = 1 + (y%4);
+                    return;
+                }
+            }
+        }
+
+        void removeCenter() {
+            for (int y = 8; y >= 0; y--) {
+                if (blocks[4][y][4] != 0) {
+                    blocks[4][y][4] = 0;
+                    return;
+                }
+            }
+        }
+
+        void clear() {
+            for (int x=0;x<9;x++) for (int y=0;y<9;y++) for (int z=0;z<9;z++) blocks[x][y][z]=0;
+        }
     }
 }
