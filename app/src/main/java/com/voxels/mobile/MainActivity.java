@@ -66,6 +66,10 @@ public class MainActivity extends Activity {
         d.setCornerRadius(radius);
         return d;
     }
+    private GradientDrawable gradient(int start,int end,int radius) {
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{start,end});
+        d.setCornerRadius(radius); return d;
+    }
 
     private TextView label(String value, int size, int color, boolean bold) {
         TextView t = new TextView(this);
@@ -141,9 +145,18 @@ public class MainActivity extends Activity {
 
         LinearLayout header = horizontal();
         header.setPadding(20, 17, 20, 13);
-        TextView logo = label("◆  VOXELS", 21, WHITE, true);
-        header.addView(logo, new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(label("◈ " + voxBalance() + " VOX", 14, CYAN, true));
+        LinearLayout brand=vertical();
+        LinearLayout brandLine=horizontal();
+        TextView mark=label("V",18,WHITE,true); mark.setGravity(Gravity.CENTER);
+        mark.setBackground(gradient(0xff9a7cff,0xff4a63d8,12));
+        brandLine.addView(mark,new LinearLayout.LayoutParams(34,34));
+        brandLine.addView(label("  VOXELS",20,WHITE,true));
+        brand.addView(brandLine);
+        brand.addView(label("PLAY  ·  CREATE  ·  EXPLORE",8,MUTED,true));
+        header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+        TextView wallet=label("◆  "+voxBalance()+" VOX",12,CYAN,true);
+        wallet.setPadding(13,10,13,10); wallet.setBackground(rounded(0xff172632,18));
+        wallet.setOnClickListener(v->showPage("Rewards")); header.addView(wallet);
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this);
@@ -162,11 +175,13 @@ public class MainActivity extends Activity {
             final String target = names[i];
             LinearLayout item = vertical();
             item.setGravity(Gravity.CENTER);
-            TextView t = label(icons[i] + "\n" + target, 11,
-                page.equals(target) ? CYAN : MUTED, true);
-            t.setGravity(Gravity.CENTER);
-            item.addView(t);
-            item.setOnClickListener(v -> showPage(target));
+            TextView icon=label(icons[i],18,page.equals(target)?CYAN:MUTED,true);
+            icon.setGravity(Gravity.CENTER);
+            TextView caption=label(target,10,page.equals(target)?WHITE:MUTED,page.equals(target));
+            caption.setGravity(Gravity.CENTER);
+            item.addView(icon); item.addView(caption);
+            if(page.equals(target)) item.setBackground(rounded(0xff252840,14));
+            item.setOnClickListener(v->showPage(target));
             nav.addView(item, new LinearLayout.LayoutParams(0, 56, 1));
         }
         root.addView(nav);
@@ -193,17 +208,15 @@ public class MainActivity extends Activity {
 
     private void buildHome() {
         pageTitle("Your world. Your games.", "Play, create and explore in VOXELS.");
-        LinearLayout hero = card();
-        hero.setBackground(new GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            new int[]{0xff413477, 0xff202c54}));
-        hero.addView(label("WELCOME TO VOXELS", 12, 0xffd7d0ff, true));
-        space(hero, 8);
-        hero.addView(label("A universe built by players.", 23, WHITE, true));
-        space(hero, 8);
-        hero.addView(label("Discover experiences, customize your avatar and make something new.", 13, 0xffe0def5, false));
-        space(hero, 14);
-        hero.addView(actionButton("Explore games  →", () -> showPage("Discover"), true));
+        LinearLayout hero=card(); hero.setPadding(19,20,19,18);
+        hero.setBackground(gradient(0xff493b82,0xff182e4a,22));
+        hero.addView(label("✦  THE VOXELS UNIVERSE",11,0xffddd6ff,true));
+        space(hero,12);
+        hero.addView(label("Your next world\nawaits.",27,WHITE,true));
+        space(hero,8);
+        hero.addView(label("Play something new. Create something original. Make it yours.",13,0xffe0def5,false));
+        space(hero,16);
+        hero.addView(actionButton("Explore experiences   →",()->showPage("Discover"),true));
         body.addView(hero);
         space(body, 20);
         body.addView(label("FEATURED EXPERIENCES", 12, MUTED, true));
@@ -224,8 +237,8 @@ public class MainActivity extends Activity {
         LinearLayout row = horizontal();
         TextView tile = label(icon, 27, WHITE, true);
         tile.setGravity(Gravity.CENTER);
-        tile.setBackground(rounded(tileColor, 15));
-        row.addView(tile, new LinearLayout.LayoutParams(58, 58));
+        tile.setBackground(gradient(tileColor,0xff20263c,16));
+        row.addView(tile,new LinearLayout.LayoutParams(64,64));
         LinearLayout details = vertical();
         details.setPadding(12, 0, 0, 0);
         details.addView(label(name, 16, WHITE, true));
