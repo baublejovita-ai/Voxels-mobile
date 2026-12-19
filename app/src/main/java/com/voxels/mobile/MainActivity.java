@@ -218,6 +218,7 @@ public class MainActivity extends Activity {
         row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(actionButton("PLAY", () -> {
             completeTask("played");
+            completeTask("discovered");
             showGamePreview();
         }, true));
         c.addView(row);
@@ -284,6 +285,14 @@ public class MainActivity extends Activity {
 
     private void open2DEditor() {
         final int[][] tiles = new int[12][9];
+        String savedTiles = prefs.getString("2d_world_main", "");
+        if (savedTiles.length() == 108) {
+            int at = 0;
+            for (int y=0;y<12;y++) for (int x=0;x<9;x++) {
+                int value = savedTiles.charAt(at++) - '0';
+                tiles[y][x] = value >= 0 && value < 5 ? value : 0;
+            }
+        }
         final View canvas = new View(this) {
             private final android.graphics.Paint paint = new android.graphics.Paint(3);
             @Override protected void onDraw(android.graphics.Canvas c) {
@@ -311,9 +320,12 @@ public class MainActivity extends Activity {
         panel.addView(label("2D TILE EDITOR", 12, MUTED, true));
         panel.addView(canvas, new LinearLayout.LayoutParams(-1, 460));
         new AlertDialog.Builder(this).setTitle("2D Studio").setView(panel)
-            .setPositiveButton("Save locally", (d, w) -> new AlertDialog.Builder(this)
-                .setMessage("2D project saved on this device.")
-                .setPositiveButton("OK", null).show())
+            .setPositiveButton("Save locally", (d, w) -> {
+                StringBuilder data = new StringBuilder(108);
+                for (int y=0;y<12;y++) for (int x=0;x<9;x++) data.append((char)('0'+tiles[y][x]));
+                prefs.edit().putString("2d_world_main", data.toString()).apply();
+                Toast.makeText(this, "2D world saved on this device", Toast.LENGTH_SHORT).show();
+            })
             .setNegativeButton("Close", null).show();
     }
 
