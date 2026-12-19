@@ -369,11 +369,13 @@ public class MainActivity extends Activity {
         LinearLayout tools = horizontal();
         tools.addView(actionButton("Undo", world::undo, false),
             new LinearLayout.LayoutParams(0,42,1));
+        final TextView[] eraseButtonRef = new TextView[1];
         TextView eraseButton=actionButton("Erase", () -> {
             boolean next=!world.isEraseMode();
             world.setEraseMode(next);
-            eraseButtonLabel(eraseButton,next);
+            eraseButtonLabel(eraseButtonRef[0],next);
         }, false);
+        eraseButtonRef[0]=eraseButton;
         tools.addView(eraseButton,new LinearLayout.LayoutParams(0,42,1));
         tools.addView(actionButton("Clear", () -> new AlertDialog.Builder(this)
             .setTitle("Clear this world?")
